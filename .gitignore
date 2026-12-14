@@ -38,3 +38,5 @@ mobile/android/
 mobile/ios/
 .agents/
 skills-lock.json
+
+artifacts/

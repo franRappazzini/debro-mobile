@@ -1,54 +1,43 @@
 {
   "expo": {
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "backgroundImage": "./assets/images/android-icon-background.png",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "monochromeImage": "./assets/images/android-icon-monochrome.png"
-      },
-      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.expo_kit_wallet",
-      "predictiveBackGestureEnabled": false
+      "package": "finance.debro.mobile",
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "allowBackup": false
     },
     "experiments": {
       "reactCompiler": true,
       "typedRoutes": true
     },
-    "icon": "./assets/images/icon.png",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
-    "name": "Expo Kit Wallet",
+    "icon": "./assets/debro.png",
+    "name": "DeBro",
     "orientation": "portrait",
     "plugins": [
-      [
-        "expo-dev-client",
-        {
-          "showMenuAtLaunch": false,
-          "skipOnboarding": true
-        }
-      ],
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "android": {
-            "image": "./assets/images/splash-icon.png",
-            "imageWidth": 76
-          },
-          "backgroundColor": "#208AEF"
+          "image": "./assets/debro.png",
+          "imageWidth": 100,
+          "backgroundColor": "#141B3D"
         }
       ],
-      "expo-status-bar",
+      [
+        "expo-camera",
+        {
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-font"
     ],
-    "scheme": "expo-kit-wallet",
-    "slug": "expo-kit-wallet",
-    "userInterfaceStyle": "automatic",
-    "web": {
-      "favicon": "./assets/images/favicon.png",
-      "output": "static"
-    }
+    "scheme": "debro-mobile",
+    "slug": "debro-mobile",
+    "userInterfaceStyle": "light",
+    "version": "1.0.0"
   }
 }

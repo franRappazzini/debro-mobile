@@ -1,4 +1,4 @@
-# expo-kit-wallet
+# mobile
 
 This is an [Expo](https://expo.dev) development-client app template for Solana Mobile wallets. It uses
 [@solana/kit](https://www.solanakit.com/) and [@wallet-ui/react-native-kit](https://wallet-ui.dev/) to connect to a

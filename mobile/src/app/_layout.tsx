@@ -1,62 +1,18 @@
-import '../global.css'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MobileWalletProvider, createSolanaDevnet } from '@wallet-ui/react-native-kit'
+import { Stack } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 
-import Ionicons from '@expo/vector-icons/Ionicons'
-import { Tabs } from 'expo-router/js-tabs'
-import { AppProviders } from '@/features/core/data-access/app-providers'
-import { useTheme } from '@/features/shell/data-access/use-theme'
-
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const cluster = createSolanaDevnet({ url: 'https://api.devnet.solana.com' })
+const identity = { name: 'DeBro', uri: 'debro-mobile://app' }
 export default function Layout() {
   return (
-    <AppProviders>
-      <AppTabs />
-    </AppProviders>
-  )
-}
-
-function AppTabs() {
-  const { backgroundColor, isDark, mutedColor, tintColor } = useTheme()
-
-  return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        sceneStyle: { backgroundColor },
-        tabBarActiveTintColor: tintColor,
-        tabBarHideOnKeyboard: true,
-        tabBarInactiveTintColor: mutedColor,
-        tabBarStyle: {
-          backgroundColor,
-          borderTopColor: isDark ? '#1F2937' : '#E5E7EB',
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="(wallet)"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'wallet' : 'wallet-outline'} size={size} />
-          ),
-          title: 'Wallet',
-        }}
-      />
-      <Tabs.Screen
-        name="tools"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'construct' : 'construct-outline'} size={size} />
-          ),
-          title: 'Tools',
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          tabBarIcon: ({ color, focused, size }) => (
-            <Ionicons color={color as string} name={focused ? 'settings' : 'settings-outline'} size={size} />
-          ),
-          title: 'Settings',
-        }}
-      />
-    </Tabs>
+    <QueryClientProvider client={queryClient}>
+      <MobileWalletProvider cluster={cluster} identity={identity}>
+        <StatusBar style="dark" />
+        <Stack screenOptions={{ headerShown: false }} />
+      </MobileWalletProvider>
+    </QueryClientProvider>
   )
 }
