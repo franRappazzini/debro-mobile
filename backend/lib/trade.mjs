@@ -72,7 +72,7 @@ export function validateOrder(o, wallet, input, output, amount) {
   return o.signatureFeeLamports + o.prioritizationFeeLamports
 }
 
-function funds(snapshot, symbol, side, amount) {
+function legs(snapshot, symbol, side, amount) {
   const asset = equities.find(a => a.symbol === symbol)
   check(asset && ['buy', 'sell'].includes(side) && typeof amount === 'string' && amount.length <= 32, 'Invalid order.')
   const balance = sym => snapshot.balances.find(b => b.symbol === sym)
@@ -88,6 +88,29 @@ function funds(snapshot, symbol, side, amount) {
   } catch {
     throw new TradeError('Invalid precision or amount.')
   }
+  return {input, output, debit}
+}
+
+export async function estimate({wallet, symbol, side, amount}) {
+  const snapshot = await portfolio(wallet)
+  const {input, output, debit} = legs(snapshot, symbol, side, amount)
+  const o = await quote(input.mint, output.mint, debit)
+  check(o.taker === null && o.transaction === null && o.router === 'metis' &&
+    o.inputMint === input.mint && o.outputMint === output.mint && o.inAmount === debit &&
+    o.swapMode === 'ExactIn' && o.slippageBps === slippageBps &&
+    Number.isInteger(o.feeBps) && o.feeBps >= 0 && o.feeBps <= 50 && o.feeMint === cash.mint &&
+    atoms(o.outAmount) >= atoms(o.otherAmountThreshold) && atoms(o.otherAmountThreshold) > 0n &&
+    snapshot.validUntil > Date.now(), 'No current estimate available.')
+  return {wallet, symbol, side, inputSymbol:input.symbol, outputSymbol:output.symbol,
+    inputAmount:toAmount(debit,input.decimals,input.multiplier),
+    outputAmount:toAmount(o.outAmount,output.decimals,output.multiplier),
+    minOutputAmount:toAmount(o.otherAmountThreshold,output.decimals,output.multiplier),
+    feeBps:o.feeBps, feeSymbol:cash.symbol, slippageBps, expiresAt:snapshot.validUntil}
+}
+
+function funds(snapshot, symbol, side, amount) {
+  const {input, output, debit} = legs(snapshot, symbol, side, amount)
+  const balance = sym => snapshot.balances.find(b => b.symbol === sym)
   check(atoms(debit) > 0n && atoms(input.spendableAtoms) >= atoms(debit), 'Insufficient spendable token balance.')
   return { input, output, debit, sol: atoms(balance('SOL').spendableAtoms) }
 }

@@ -13,3 +13,18 @@ for(const [path, test] of [
  assert.equal(res.status,200)
  assert.ok(test(await res.json()))
 }
+async function post(path, body, status){
+ const res=await fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+ console.log(path,body.side,res.status)
+ assert.equal(res.status,status)
+ return await res.json()
+}
+for(const side of ['buy','sell']){
+ const input={wallet,symbol:'AAPLx',side,amount:side==='buy'?'10':'0.1'}
+ const data=await post('estimate',input,200)
+ assert.ok(data.outputAmount && data.minOutputAmount && data.expiresAt>Date.now() && !data.transaction && !data.ticket)
+ await new Promise(resolve=>setTimeout(resolve,1200))
+ const denied=await post('order',input,400)
+ assert.equal(denied.submitted,false)
+ assert.match(denied.error,/Insufficient/)
+}
