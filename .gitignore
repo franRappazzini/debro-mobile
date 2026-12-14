@@ -32,3 +32,9 @@ local.properties
 wallet-keypair*.json
 id.json
 secrets/
+
+.local/
+mobile/android/
+mobile/ios/
+.agents/
+skills-lock.json

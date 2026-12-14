@@ -20,3 +20,8 @@ None investigated yet. For each blocker give exact required owner action, reason
 
 ## Acceptance evidence
 All items NOT RUN. Update as work progresses.
+
+### Dec 14 · M0 environment
+Base 06f95a6 on main. Darwin arm64, Node 24.22.3, npm, JDK 17 selected over default 27, Android SDK via Homebrew, adb devices empty, kern.hv_support=1. Local SDK/AVD under ignored .local. Deadline verified at https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data Dec 15 20:59:59 ART, freeze 17:59. Owner must clarify one-project rule before submitting.
+CLI solana-mobile 0.7.0, NO_DNA=1 npx --yes solana-mobile@latest create mobile --template gh:solana-mobile/templates/mobile/expo-kit-wallet --pm npm --skip-git. Upstream solana-mobile/templates HEAD observed 44efac78c3391a896c84e4521917995bc7f057cf, Apache-2.0 mobile/LICENSE. Installed solana-mobile/solana-mobile-skills and coingecko/skills project-only via npx skills add ... -a codex -y. Isolated Vercel project debro-mobile-api created and sensitive ORDER_TICKET_SECRET piped from openssl rand. No deployment yet.
+Read-only references franRappazzini/debro-app gecko-mainnet 4f110bbbfa321c6c0282804b61cf86c34c7e416f (Privy protected, use separate API), franRappazzini/debro-web main b03ffbeb6a7a329a5832f2134fba6d664050a063, local debro-finance/debro-web origin/main 4c6d3b9cc2a60b51b16c8a9e001c1bd9a0d02b6f for branding. Next build wallet APK, test Android.
