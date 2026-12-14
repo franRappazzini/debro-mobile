@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "finance.debro.mobile",
+      "sha256_cert_fingerprints": [
+        "A6:CA:D0:C0:7B:90:86:8E:CA:2D:FD:ED:7C:D1:4C:3B:76:C3:6C:CA:F7:9D:83:0D:98:FC:E5:BD:16:20:A0:62"
+      ]
+    }
+  }
+]
