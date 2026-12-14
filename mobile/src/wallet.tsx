@@ -5,7 +5,7 @@ import { getAddressEncoder } from '@solana/kit'
 import { ed25519 } from '@noble/curves/ed25519.js'
 
 export function Wallet() {
-  const { account, connect, disconnect, signMessages } = useMobileWallet()
+  const { account, accounts, store, connect, disconnect, signMessages } = useMobileWallet()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   async function run(sign: boolean) {
@@ -29,6 +29,22 @@ export function Wallet() {
       setBusy(false)
     }
   }
+  async function choose(address: string) {
+    if (busy) return
+    const authorized = store.$accounts.get()
+    const selectedAccount = authorized?.find((a) => a.address === address)
+    const authToken = store.$authToken.get()
+    if (!selectedAccount || !authorized || !authToken) return
+    setNotice('')
+    setBusy(true)
+    try {
+      await store.persist({ accounts: authorized, selectedAccount, authToken })
+    } catch {
+      setNotice('Unable to switch accounts. Reconnect your wallet.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <View style={{ gap: 12 }}>
       {account && (
@@ -36,6 +52,21 @@ export function Wallet() {
           {account.address}
         </Text>
       )}
+      {account &&
+        accounts
+          ?.filter((a) => a.address !== account.address)
+          .map((a) => (
+            <Pressable
+              key={a.address}
+              disabled={busy}
+              onPress={() => choose(a.address)}
+              style={{ borderRadius: 14, backgroundColor: '#EBEBEE', padding: 15 }}
+            >
+              <Text style={{ fontWeight: '600', color: '#141B3D' }}>
+                Switch to {a.address.slice(0, 6)}…{a.address.slice(-6)}
+              </Text>
+            </Pressable>
+          ))}
       {(account ? [false, true] : [false]).map((sign) => (
         <Pressable
           key={String(sign)}

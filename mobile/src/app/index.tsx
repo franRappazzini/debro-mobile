@@ -239,7 +239,7 @@ export default function Index() {
         <Text style={s.sub}>Solana mainnet · Mobile Wallet Adapter</Text>
         <Wallet />
         <Text style={s.sub}>
-          Disconnect before switching accounts. Authorization lasts for this session. Your wallet keeps your keys.
+          Disconnect to change wallets. Authorization lasts for this session. Your wallet keeps your keys.
         </Text>
       </View>
       <View style={s.panel}>
