@@ -1,0 +1,34 @@
+# Preserve and merge official template ignore rules during scaffold
+node_modules/
+.expo/
+.expo-shared/
+dist/
+build/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+*.mobileprovision
+credentials.json
+service-account*.json
+google-services.json
+local.properties
+.gradle/
+**/.gradle/
+**/build/
+*.apk
+*.aab
+*.hprof
+.DS_Store
+.vercel/
+# Never commit private wallet fixtures or raw secret dumps
+wallet-keypair*.json
+id.json
+secrets/
