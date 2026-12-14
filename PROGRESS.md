@@ -28,3 +28,6 @@ Read-only references franRappazzini/debro-app gecko-mainnet 4f110bbbfa321c6c0282
 
 ### Wallet baseline
 5657d5919072c4fcbccd02365cdcb9f01ef1c69e scaffold pushed. Replaced sample actions with devnet MWA connect, disconnect and ed25519-verified message. cd mobile && npx tsc --noEmit && npm run lint:check passed, npx expo export --platform android --max-workers 3 emitted 4.5 MB Hermes bundle. Prebuild successful, Gradle and SDK downloads running. No Android pass yet.
+
+### Isolated backend
+Wallet baseline fe011d415319ca7f1685ff999509be8e81c90870 pushed. Added backend/api with catalog, CG prices/history, chain-verified ATA balances and managed Jupiter order/execute/status. Vercel nodejs26 failed portfolio on rpc-websockets CJS loading uuid 14. Pinned uuid 11.1.1, redeployed to https://debro-mobile-api.vercel.app. node backend/scripts/check-deployment.mjs passed 200 health, five markets, AAPLx 7d and disposable portfolio after fix. cd backend && npm test 14/14, node scripts/check-reads.mjs live mainnet slot 481480309, node test/trade-live.mjs both unsigned directions passed. No funded swap. Next Android verification, full UI and integration.
