@@ -50,14 +50,15 @@ export function Icon({
     </Pressable>
   )
 }
-export function Source() {
+export function Source({ compact = false }: { compact?: boolean }) {
   return (
     <Pressable
       accessibilityRole="link"
       onPress={() =>
         Linking.openURL('https://www.coingecko.com/en/api').catch(() => Alert.alert('Browser unavailable'))
       }
-      style={{ alignSelf: 'center', paddingVertical: 13 }}
+      hitSlop={compact ? 10 : 0}
+      style={{ alignSelf: 'center', paddingVertical: compact ? 1 : 13 }}
     >
       <Text style={[s.sub, { textDecorationLine: 'underline' }]}>Powered by CoinGecko API</Text>
     </Pressable>

@@ -138,7 +138,7 @@ export default function Index() {
   )
   const list = (
     <ScrollView
-      contentContainerStyle={s.pad}
+      contentContainerStyle={[s.pad, { gap: 10 }]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       refreshControl={refresh}
@@ -149,7 +149,15 @@ export default function Index() {
       </View>
       <View style={s.spread}>
         <Text style={s.h1}>Markets</Text>
-        <Text style={s.sub}>Solana · USD</Text>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={s.sub}>
+            {times.length
+              ? 'USD · ' +
+                new Date(Math.min(...times)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+              : 'Solana · USD'}
+          </Text>
+          <Source compact />
+        </View>
       </View>
       <View style={[s.row, { backgroundColor: 'white', borderRadius: 16, paddingHorizontal: 14 }]}>
         <Ionicons name="search-outline" size={21} color={grey} />
@@ -193,7 +201,7 @@ export default function Index() {
             onPress={() => open(a.symbol)}
             style={({ pressed }) => [
               s.row,
-              { paddingVertical: 12, opacity: pressed ? 0.6 : 1, borderTopWidth: i ? 1 : 0, borderColor: '#EEEEF1' },
+              { paddingVertical: 9, opacity: pressed ? 0.6 : 1, borderTopWidth: i ? 1 : 0, borderColor: '#EEEEF1' },
             ]}
           >
             <Logo asset={a} />
@@ -221,7 +229,6 @@ export default function Index() {
       {!!times.length && (
         <Text style={[s.sub, { textAlign: 'center' }]}>As of {stamp(Math.min(...times))} · Pull to refresh</Text>
       )}
-      <Source />
     </ScrollView>
   )
   const settings = (

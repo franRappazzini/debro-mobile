@@ -142,10 +142,12 @@ function Holdings({ assets, open, data, failed }: Props & { data: Snapshot; fail
           accessibilityRole="link"
           style={s.link}
           onPress={() =>
-            void Linking.openURL('https://www.coingecko.com/').catch(() => Alert.alert('Unable to open CoinGecko.'))
+            void Linking.openURL('https://www.coingecko.com/en/api').catch(() =>
+              Alert.alert('Unable to open CoinGecko.'),
+            )
           }
         >
-          <Text style={s.linkText}>Price data by CoinGecko ↗</Text>
+          <Text style={s.linkText}>Powered by CoinGecko API ↗</Text>
         </Pressable>
       </View>
       <Text style={s.heading}>Wallet balances</Text>
