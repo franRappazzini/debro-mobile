@@ -1,26 +1,10 @@
 # Progress — persistent handoff
 
-Initialized on 2026-12-14. Status: documentation/bootstrap only; no app code, Android build, backend deployment or runtime testing yet.
+## Current handoff
 
-## Next action
-Read AGENTS.md, MISSION.md and ACCEPTANCE.md; inspect source repositories and local environment; scaffold official template; prove native wallet and produce first APK. Continue autonomously through P0.
-
-## Environment / decisions
-- Repository: franRappazzini/debro-mobile, private, main.
-- Existing web submission must remain untouched. Reference debro-app gecko-mainnet and debro-web read-only.
-- Native Expo/RN + MWA, mainnet market/trade intent; devnet test signing where supported.
-- Exact template, backend/auth contract, Android environment and artifact strategy: pending inspection.
-- Eligibility: owner to ask organizers whether native separate project is permitted after prior DeBro entry; do not claim confirmed.
+Dec 14, 2026 · ARM64 release candidate and isolated API delivered. Latest tested product commit 3d65d859379fa11f86c78d6bb4da548129a7bf84. Documentation and evidence commits do not change the tested source. Read the acceptance matrix at the end first. Owner controls funding, eligibility and publication.
 
 ## Milestone log
-Append date/time, commit SHA, changed files, commands/results, artifact paths/checksums, next action. Keep concise; never overwrite important evidence.
-
-## External blockers
-None investigated yet. For each blocker give exact required owner action, reason, safe configuration name/location (not secret values), verification command and remaining independent work.
-
-## Acceptance evidence
-All items NOT RUN. Update as work progresses.
-
 ### Dec 14 · M0 environment
 Base 06f95a6 on main. Darwin arm64, Node 24.22.3, npm, JDK 17 selected over default 27, Android SDK via Homebrew, adb devices empty, kern.hv_support=1. Local SDK/AVD under ignored .local. Deadline verified at https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data Dec 15 20:59:59 ART, freeze 17:59. Owner must clarify one-project rule before submitting.
 CLI solana-mobile 0.7.0, NO_DNA=1 npx --yes solana-mobile@latest create mobile --template gh:solana-mobile/templates/mobile/expo-kit-wallet --pm npm --skip-git. Upstream solana-mobile/templates HEAD observed 44efac78c3391a896c84e4521917995bc7f057cf, Apache-2.0 mobile/LICENSE. Installed solana-mobile/solana-mobile-skills and coingecko/skills project-only via npx skills add ... -a codex -y. Isolated Vercel project debro-mobile-api created and sensitive ORDER_TICKET_SECRET piped from openssl rand. No deployment yet.
@@ -43,3 +27,41 @@ Release scripts/release.sh built successfully in 5m21s, SHA256 670fe6349eadac7a9
 
 ### 3180e419864fe669b75b701675aaea747b6e45d5 · Android integration
 Standalone d98ca0defcb9498de7abfd6584c8268245fc97bcc46e54761481778120dc8be1. Cold start 751ms after emulator boot. AAPLx test QR image supplied to Android emulator camera via -camera-back imagefile, native scanner matched raw mint and opened 7D chart. Real HTTPS mainnet read of disposable address, USD subtotal $0.00, refresh changed 19:26:10 to 19:26:23 UTC. Buy 10 USDC returned a real unsigned estimate, showed expiry and rejected live order with insufficient funds. Initial connection decline needed two dismissals (Wallet UI authorization fallback), subsequent connect, disconnect and reconnect observed. Header fix on static assetlinks.json still included charset. Switched to /api/association rewrite and Buffer response dpl_6pKGcYQtGJQYG3zZF273oYUosDAn. curl returned application/json and Fake Wallet displayed Verification successful. No mainnet swap signed or sent. Next test multiple authorized accounts and capture final release evidence.
+
+## Acceptance matrix
+
+Tested source **3d65d859379fa11f86c78d6bb4da548129a7bf84**, December 14 at 19:28 UTC. The following references apply to every row except the earlier scaffold and devnet runs. Full sanitized outputs in [checks](evidence/checks.txt). Screenshots in [README](README.md). The ignored artifacts directory is local to this build. All displayed wallet data belongs to disposable Fake Wallet accounts.
+
+- Release from mobile/android via `./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --max-workers=4` and root `scripts/release.sh --sign-only`. Full prebuild via `./scripts/release.sh` at the preceding UI milestone. Final incremental Gradle compilation took 23s. Logs in .local/inc.log and .local/build2.log.
+- APK `artifacts/DeBro-arm64.apk` (51,447,279 bytes), SHA-256 `bf335ca08feed56b39921c2467b7e01300b4cf30debc4bec6ab9865e5971ecf4`. Package finance.debro.mobile, Android version 1.0.0 code 1, target 36, min 24. Local signing key outside Git.
+- Runtime commands with ANDROID_SERIAL=emulator-5554 were `adb install --no-incremental -r artifacts/DeBro-arm64.apk`, `adb shell am start -W -n finance.debro.mobile/.MainActivity`, `adb shell input tap X Y`, `adb exec-out screencap -p`, `adb shell screenrecord --size 720x1440 --bit-rate 4000000 --time-limit 100 /sdcard/debro-demo.mp4`, then `adb pull /sdcard/debro-demo.mp4 artifacts/DeBro-demo.mp4`. Local .local/demo.sh automates the disposable emulator only. H.264 52.01s SHA-256 `8e25fdae686e72fa928477581092470bed378837c042fbf919cb675b9230ba16`. Recording shows single-account authorization and signing. Multiple accounts were exercised separately.
+- Backend dpl_6pKGcYQtGJQYG3zZF273oYUosDAn via `cd backend && npx --offline vercel deploy --prod --yes --scope franrappazzini98outlookcoms-projects`. Only debro-mobile-api changed. `curl -fsS https://debro-mobile-api.vercel.app/api/health` returned ok and mainnet-beta. `node backend/scripts/check-deployment.mjs` checks upstream functionality with ephemeral public addresses. No paid credentials used.
+
+| Criterion | Result | Verification and limits |
+|---|---|---|
+| 1 · Scaffold | PASS | CLI 0.7.0 command and license above, 5657d5919072c4fcbccd02365cdcb9f01ef1c69e. Native RN screens. |
+| 2 · Release | PASS | Commands above. Install Success, cold 1086ms, second cold launch 721ms without Metro. apksigner verify --verbose v2/v3, aapt dump badging, DeBro icon, splash and wordmark. |
+| 3 · Devnet MWA | PASS | 0e68ea9966a34a7ce9c49eedb3e3e5af8fa26fbe, M0 evidence above. Signed and verified an informational message. |
+| 3 · Mainnet network selection and MWA | PASS | Fake Wallet separate app. Verified domain in .local/identity.png. Authorize X3, switch to second account, sign verification message on account 1, locally verified (.local/msg2.png), Portfolio followed switch. Disconnect, reconnect and decline tested at 3180e41 (.local/cancel.png). Wallet UI may re-prompt once on decline. Mainnet only, no in-app chain switching. No mainnet transaction signed. |
+| 4 · Live data | PASS | Deployment check 200 health, markets and history. evidence/markets.png, qr-detail.png, portfolio.png. Linked attribution. Confirmed chart ranges 1/7/30D and touch selection. Refresh failed visibly offline and recovered after Wi-Fi/data restore (.local/offline.png, recover.png). |
+| 5 · Secret inspection | PASS | `python3 scripts/audit.py artifacts/DeBro-arm64.apk .local/android-release.log .local/inc.log` scanned 241 Git objects, 1266 APK entries including JS/resources and selected logs. No pattern hits. Reviewed ignore rules and bounded endpoints. No independent exhaustive audit. |
+| 6 · Mainnet amounts | PASS | `cd backend && node scripts/check-reads.mjs` verified genesis, mint programs, decimals, clock and scales at slot 481525643. npm test covers u64, invalid input, floor and missing/stale scales. |
+| 7 · Mainnet quotes | PASS | `cd backend && node test/trade-live.mjs` real AAPLx buy and sell. Native 10 USDC and 0.1 AAPLx estimates, minimum, fees, slippage and expiry. evidence/estimate.png and .local/sell.png. Editing input cleared quote (.local/reset.png). |
+| 7 · Funded order review | BLOCKED | Empty test account. Both orders correctly rejected HTTP 400. Live funded review, MWA transaction signature and execution require separate owner testing. |
+| 8 · Provider lifecycle | PASS | Harness option. backend/test/trade.test.mjs checks unchanged signed packet, simulated deltas, one-shot execution and status. Actual Android message signatures as above. |
+| 8 · Devnet swap broadcast | NOT RUN | Jupiter xStocks route targets mainnet. No devnet equivalent used. |
+| 8 · Mainnet settlement | NOT RUN | No owner funds or real transactions used. |
+| 9 · Failure handling | PASS | `cd mobile && node --test tests/*.test.mjs` and backend npm test cover rate limit, route unavailable, expiry, duplicate taps, invalidation, switched wallet, cancellation, unknown status. .local/expired.png and denied.png on Android. Unknown submissions remain locked until status resolves. |
+| 10 · Portfolio | PASS | Public disposable wallet confirmed ATA balances and empty holdings, time changed on pull refresh, exact spend rejection. Tests cover nonzero, frozen, stale and unknown. Live nonzero account NOT RUN. |
+| 11 · Mobile feature | PASS | Android permission dialog and camera scanning via DeBro35 imagefile camera. AAPLx opened verified detail without a trade. evidence/qr-detail.png, test QR round-trip matches the mint. Persistent watchlist survived reinstall with -r. No push. |
+| 12 · UI | PASS | 360×720 dp, branded wordmark and reference colors, native safe areas, numeric amount input and NVDA keyboard search, chart loading and interaction, offline handling and retry. Screenshots and demo above. No physical Seeker tested. |
+| 13 · Checks | PASS | `cd mobile && npx tsc --noEmit && npm run lint:check && node --test tests/*.test.mjs` 4/4 and `cd backend && npm test` 14/14. See evidence/checks.txt. |
+| 14 · Handoff | PASS | README, installation, four Android screenshots, local recording and walkthrough, template and reused assets documented. |
+| 15 · Publication | BLOCKED | Owner-only decisions below. |
+
+## External actions and remaining risk
+
+1. Ask the organizers whether the earlier DeBro entry permits this separate mobile entry before publishing. Confirm eligibility against the [listing](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data). Deadline December 15 at 20:59:59 ART.
+2. For real trading validation only, install the APK with the adb command above on a physical ARM64 device. Use an eligible dedicated wallet with SOL and native USDC or a supported xStock. Verify wallet, exact debit, minimum proceeds, fee, rent and expiry in Review live order. Only the owner may choose to authorize a real trade. Reconcile the resulting signature with `solana confirm -u mainnet-beta -v SIGNATURE` and refresh the portfolio. A missing status is not proof of failure. No funds required for the supplied demo.
+3. Before public distribution review owner marks, code provenance, git history and signing continuity. `npm audit --omit=dev` reported 7 moderate mobile and 4 moderate backend findings, no high or critical. Transitive paths include Expo fingerprint/minimatch, react-native-svg/css-what and web3.js/jayson/stream-json/uuid. The app renders bundled SVG geometry, and server requests use fetch with bounded JSON. No major dependency replacement was attempted to clear these warnings. Review before general release. Gradle 9 deprecation warnings and a Node TS module detection warning are nonfatal.
+4. After approval only, publish the repository and APK, host the demo publicly and replace the local README links. Verify external links signed out, verify SHA using `shasum -a 256 artifacts/DeBro-arm64.apk`, and submit personally. No public release or hackathon submission was performed.
