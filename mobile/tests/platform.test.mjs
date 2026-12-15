@@ -43,6 +43,25 @@ test('positions reject another wallet and preserve exact strings', async () => {
   assert.equal(result.rows[0].multiplier, 1)
   await assert.rejects(positions(get, list[1].mint))
 })
+test('an expired position is skipped without hiding other balances', async () => {
+  const base = {
+    cluster: 'mainnet',
+    walletCount: 1,
+    associatedWallets: [mint],
+    positionsStatus: 'fresh',
+    fetchedAt: 1,
+  }
+  const live = { asset: { mint }, decimals: 8, uiAmount: '2', rawAmount: '200000000', multiplier: 1 }
+  const get = async () => ({
+    ...base,
+    positions: [{ ...live, quantityValidUntil: Date.now() - 1 }, live],
+  })
+  const result = await positions(get, mint)
+  assert.equal(result.rows.length, 1)
+  assert.equal(result.rows[0].amount, '2')
+  // A malformed row still fails closed rather than being skipped.
+  await assert.rejects(positions(async () => ({ ...base, positions: [{ ...live, decimals: 6 }] }), mint))
+})
 test('P&L distinguishes zero from missing, rejects unknown mints', async () => {
   const row = { network: 'solana', mint, decimals: 8, realizedPnlUsd: '0', averageBuyPriceUsd: null }
   const get = async () => ({ tokens: [row], retrievedAt: 123, complete: false })

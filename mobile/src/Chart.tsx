@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import Svg, { Path, Line, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
 import { cachedHistory, history, supported, usd, type Point } from './market'
-import { assetHistory, integrationOrigin } from './platform'
+import { assetHistory, integrationOrigin, PlatformError } from './platform'
 import { useSession } from './session'
 import catalog from './catalog.json'
 import { s, navy, grey, green, red, bg } from './components'
@@ -29,6 +29,16 @@ export default function Chart({ symbol, preview }: { symbol: string; preview?: n
     staleTime: 120000,
   })
   const previewValues = preview && preview.length >= 2 ? preview : null
+  const failure = (() => {
+    const error = q.error
+    if (error instanceof PlatformError) {
+      if (error.status === 401) return ' · sign in again'
+      if (error.status === 429) return ' · rate limited, retry shortly'
+      return error.code ? ` · ${error.code}` : ''
+    }
+    if (error instanceof Error && /^[A-Za-z][A-Za-z ]{2,39}$/.test(error.message)) return ' · ' + error.message
+    return ''
+  })()
   if (!enabled)
     return (
       <View style={s.panel}>
@@ -83,7 +93,7 @@ export default function Chart({ symbol, preview }: { symbol: string; preview?: n
         <>
           <PreviewPlot values={previewValues} />
           <Pressable onPress={() => q.refetch()} style={{ paddingVertical: 8 }} accessibilityRole="button">
-            <Text style={{ color: red }}>Detailed history unavailable · Tap to retry</Text>
+            <Text style={{ color: red }}>Detailed history unavailable{failure} · Tap to retry</Text>
           </Pressable>
         </>
       ) : (

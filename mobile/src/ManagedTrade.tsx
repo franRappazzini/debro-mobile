@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { integrationOrigin, positions, PlatformError } from './platform'
-import { useRef, useState, useEffect, useLayoutEffect } from 'react'
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useCallback, useRef, useState, useEffect, useLayoutEffect } from 'react'
+import { Keyboard, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { getBase64Decoder, getBase64Encoder } from '@solana/kit'
 import { useSession } from './session'
@@ -14,6 +14,25 @@ import { percentOfAmount, percentOfScaledQuantity } from './orderAmounts'
 import { Wallet } from './wallet'
 
 class TradeNotice extends Error {}
+
+type OperationView = {
+  id: string
+  status: string
+  stage?: string
+  settlement?: {
+    direction?: string
+    input?: string
+    output?: string
+    nativeCosts?: string
+    additional?: string | null
+    sponsored?: boolean
+  }
+  summary?: { input?: string; output?: string }
+  signature: string | null
+  uncertain: boolean
+  providerMessage?: string
+}
+const settled = (status?: string) => !!status && ['finalized', 'failed', 'expired'].includes(status)
 
 // Only sanitized server codes and the API's user-facing message are shown.
 function describe(error: unknown, action: string) {
@@ -65,6 +84,9 @@ export default function ManagedTrade({
   const [busy, setBusy] = useState(false),
     [notice, tell] = useState(''),
     [pending, hold] = useState(''),
+    [operation, setOperation] = useState<OperationView | null>(null),
+    [confirming, setConfirming] = useState(false),
+    [cooldown, setCooldown] = useState(0),
     [prepared, canDismiss] = useState(false)
   const [now, tick] = useState(Date.now)
   const flight = useRef<AbortController | null>(null)
@@ -86,6 +108,12 @@ export default function ManagedTrade({
     enabled: !!wallet && !!scope,
     gcTime: 300000,
     staleTime: 30000,
+    refetchOnMount: 'always',
+    // Spendable evidence expires after 60s; keep it authoritative while open.
+    refetchInterval: 45000,
+    refetchIntervalInBackground: false,
+    retry: 3,
+    retryDelay: (attempt) => Math.min(15000, 1000 * 2 ** attempt),
     queryFn: async ({ signal }) => positions(await client(signal), wallet),
   })
   const fresh = !!balances.data && !balances.isError && now - balances.data.at < 60000
@@ -106,6 +134,88 @@ export default function ManagedTrade({
   }
   const signer = embedded?.find((w) => w.address === wallet)
   const external = () => mwa.chain === 'solana:mainnet' && mwa.store.$selectedAccount.get()?.address === wallet
+  const clientRef = useRef(client)
+  const live = useRef({ review: false, busy: false })
+  useEffect(() => {
+    clientRef.current = client
+    live.current = { review: !!review, busy }
+  }, [client, review, busy])
+  const apply = useCallback(
+    (r: any) => {
+      if (!r || typeof r.operationId !== 'string' || !r.operationId) throw Error('Operation reference missing')
+      const status = typeof r.status === 'string' ? r.status : 'pending'
+      const done = settled(status)
+      const provider = r.providerResult && typeof r.providerResult === 'object' ? r.providerResult : {}
+      const signature =
+        [provider.signature, r.signature].find(
+          (value) => typeof value === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(value),
+        ) ?? null
+      setOperation({
+        id: r.operationId,
+        status,
+        stage: typeof r.stage === 'string' ? r.stage : undefined,
+        settlement: r.settlement && typeof r.settlement === 'object' ? r.settlement : undefined,
+        summary: r.summary && typeof r.summary === 'object' ? r.summary : undefined,
+        signature,
+        uncertain: r.uncertain === true,
+        providerMessage:
+          typeof r.providerMessage === 'string' ? r.providerMessage.slice(0, 160) : undefined,
+      })
+      hold(done ? '' : r.operationId)
+      setConfirming(!done)
+      canDismiss(status === 'prepared')
+      if (done) attempt.current = ''
+      // A finalized order changes holdings, spendable balances, P&L and history.
+      if (status === 'finalized')
+        for (const queryKey of [['holdings'], ['pnl'], ['history'], ['portfolio', wallet]])
+          void cache.invalidateQueries({ queryKey })
+    },
+    [cache, wallet],
+  )
+  // Recover an outstanding order when the sheet is reopened, before any new order.
+  useEffect(() => {
+    if (!integrationOrigin || !wallet || !scope) return
+    const ctl = new AbortController()
+    void (async () => {
+      try {
+        const get = await clientRef.current(ctl.signal, true)
+        const r = await get('trading/canary-operation', { wallet, action: 'current', assetId })
+        if (ctl.signal.aborted || live.current.review || live.current.busy) return
+        if (typeof r?.operationId === 'string' && r.operationId) apply(r)
+      } catch {
+        // Recovery is best effort; the manual review flow is unaffected.
+      }
+    })()
+    return () => ctl.abort()
+  }, [wallet, scope, assetId, apply])
+  // Bounded-backoff status polling after submission. It never resubmits or
+  // releases a reservation; only verified server reconciliation changes state.
+  const statusQuery = useQuery({
+    queryKey: ['operation-status', wallet, pending],
+    enabled: confirming && !busy && !!pending && !!integrationOrigin && !!scope,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const get = await client(signal, true)
+      const r = await get('trading/canary-operation', { wallet, action: 'status', operationId: pending })
+      if (!r || r.operationId !== pending) throw Error('Operation changed')
+      apply(r)
+      return r
+    },
+    refetchInterval: (query) => {
+      const r = query.state.data as { status?: string } | undefined
+      if (!r || settled(r.status)) return false
+      const base = r.status === 'pending' ? 2500 : 5000
+      return Math.min(16000, base * 2 ** Math.min(query.state.fetchFailureCount, 3))
+    },
+    retry: 4,
+    retryDelay: (count) => Math.min(16000, 1500 * 2 ** count),
+  })
+  function resetOperation() {
+    setOperation(null)
+    hold('')
+    setConfirming(false)
+    attempt.current = ''
+  }
   async function run(action: 'estimate' | 'review' | 'sign' | 'status' | 'dismiss') {
     if (flight.current || !wallet) return
     Keyboard.dismiss()
@@ -122,17 +232,7 @@ export default function ManagedTrade({
       }
       const get = await client(ctl.signal, true)
       const op = (action: string, extra = {}) => get('trading/canary-operation', { wallet, action, ...extra })
-      function result(r: any) {
-        if (!r?.operationId) throw Error()
-        const done = ['finalized', 'failed', 'expired'].includes(r.status)
-        hold(done ? '' : r.operationId)
-        canDismiss(r.status === 'prepared')
-        tell(done ? 'Order ' + r.status : 'Order unresolved. Check status before placing another order.')
-        if (done) attempt.current = ''
-        if (r.status === 'finalized')
-          for (const family of ['holdings', 'pnl', 'history'])
-            void cache.invalidateQueries({ queryKey: [family, id, scope, wallet, 'mainnet'] })
-      }
+      const result = (r: any) => apply(r)
       if (action === 'status' || action === 'dismiss') {
         const response = await op(action, { operationId: pending })
         if (response.operationId !== pending) throw Error()
@@ -217,6 +317,7 @@ export default function ManagedTrade({
       result(response)
     } catch (error) {
       if (action === 'sign' && !submissionStarted) canDismiss(true)
+      if (error instanceof PlatformError && error.status === 429) setCooldown(Date.now() + 60000)
       tell(describe(error, action))
     } finally {
       flight.current = null
@@ -235,12 +336,58 @@ export default function ManagedTrade({
       <Text style={s.sub}>
         {spendable !== null
           ? `Available ${spendable} ${spendableUnit}`
-          : `Fresh ${spendableUnit} balance unavailable`}
+          : balances.isLoading || balances.isFetching
+            ? `Refreshing ${spendableUnit} balance…`
+            : `Fresh ${spendableUnit} balance unavailable`}
       </Text>
-      {pending ? (
+      {operation ? (
         <>
-          <Text selectable>{pending}</Text>
-          {<Action busy={busy} label="Check status" press={() => run('status')} />}
+          <Text selectable style={s.sub}>
+            {operation.id}
+          </Text>
+          {operation.status === 'finalized' ? (
+            <>
+              <Text style={s.title}>Order finalized</Text>
+              {settlementLines(operation, asset.symbol, side).map((line) => (
+                <Text key={line}>{line}</Text>
+              ))}
+              {operation.signature && (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => void Linking.openURL('https://solscan.io/tx/' + operation.signature)}
+                >
+                  <Text style={{ color: navy }}>View on explorer</Text>
+                </Pressable>
+              )}
+              <Action busy={busy} label="New order" press={resetOperation} />
+            </>
+          ) : operation.status === 'failed' || operation.status === 'expired' ? (
+            <>
+              <Text style={s.title}>Order {operation.status}</Text>
+              {operation.providerMessage && <Text>{operation.providerMessage}</Text>}
+              <Text style={s.sub}>
+                Reservations are settled by the server. Check your portfolio before starting another order.
+              </Text>
+              <Action busy={busy} label="New order" press={resetOperation} />
+            </>
+          ) : (
+            <>
+              <Text style={s.title}>Confirming transaction…</Text>
+              <Text style={s.sub}>
+                {operation.stage === 'investment-pending'
+                  ? 'Submitted. Waiting for the network result; this screen checks automatically.'
+                  : 'Waiting for the server to verify this order.'}
+              </Text>
+              {operation.uncertain && (
+                <Text style={s.sub}>
+                  Outcome not verified yet. Do not resubmit; the status keeps updating.
+                </Text>
+              )}
+            </>
+          )}
+          {!settled(operation.status) && (
+            <Action busy={busy || statusQuery.isFetching} label="Check status" press={() => run('status')} />
+          )}
           {prepared && <Action busy={busy} label="Dismiss unsigned order" press={() => run('dismiss')} />}
         </>
       ) : review ? (
@@ -265,7 +412,7 @@ export default function ManagedTrade({
           ) : review.mode === 'managed' && !signer ? (
             <Text>Embedded signer unavailable.</Text>
           ) : (
-            <Action busy={busy} label="Sign and submit" press={() => run('sign')} disabled={now >= review.expires} />
+            <Action busy={busy} label="Sign and submit" press={() => run('sign')} disabled={now >= review.expires || now < cooldown} />
           )}
           <Action
             busy={busy}
@@ -320,7 +467,7 @@ export default function ManagedTrade({
               busy={busy}
               label="Get estimate"
               press={() => run('estimate')}
-              disabled={!validAmount(amount, input)}
+              disabled={!validAmount(amount, input) || now < cooldown}
             />
           )}
           {quote &&
@@ -343,7 +490,7 @@ export default function ManagedTrade({
               busy={busy}
               label="Review order"
               press={() => run('review')}
-              disabled={!validAmount(amount, input)}
+              disabled={!validAmount(amount, input) || now < cooldown}
             />
           ) : (
             <Text style={s.sub}>Trading is awaiting activation. Estimates are available.</Text>
@@ -355,6 +502,20 @@ export default function ManagedTrade({
       <Action busy={busy} label="Close" press={close} />
     </ScrollView>
   )
+}
+function settlementLines(o: OperationView, symbol: string, side: Side) {
+  const t = o.settlement
+  if (!t?.input || !t?.output) return []
+  const direction = t.direction === 'buy' || t.direction === 'sell' ? t.direction : side
+  const lines = [
+    direction === 'buy'
+      ? `Paid ${t.input} USDC · Received ${t.output} ${symbol}`
+      : `Paid ${t.input} ${symbol} · Received ${t.output} USDC`,
+  ]
+  if (t.nativeCosts) lines.push(`Network cost ${t.nativeCosts} SOL`)
+  if (t.additional) lines.push(`Additional ${t.additional} SOL`)
+  if (t.sponsored) lines.push('Network fees sponsored')
+  return lines
 }
 const local = StyleSheet.create({
   shortcuts: { flexDirection: 'row', gap: 8 },

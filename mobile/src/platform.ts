@@ -96,7 +96,7 @@ export async function positions(get: Get, wallet: string) {
     availableUsdc: data.fundsStatus === 'fresh' ? units(data.usdcAvailableAtoms, 6) : null,
     usdc: data.fundsStatus === 'fresh' ? units(data.usdcTotalAtoms, 6) : null,
     sol: data.fundsStatus === 'fresh' ? units(data.solLamports, 9) : null,
-    rows: data.positions.map(
+    rows: data.positions.flatMap(
       (p: {
         asset: Position['asset']
         uiAmount: string
@@ -108,32 +108,30 @@ export async function positions(get: Get, wallet: string) {
         multiplierChangeAt?: number
       }) => {
         const asset = catalog.find((a) => a.mint === p.asset.mint)
-        if (
-          !asset ||
-          p.decimals !== 8 ||
-          !decimal(p.uiAmount) ||
-          p.uiAmount.startsWith('-') ||
-          (p.quantityValidUntil !== undefined && p.quantityValidUntil <= Date.now())
-        )
+        if (!asset || p.decimals !== 8 || !decimal(p.uiAmount) || p.uiAmount.startsWith('-'))
           throw Error('Unverified position')
-        return {
-          symbol: asset.symbol,
-          amount: p.uiAmount,
-          rawAtoms:
-            typeof p.rawAmount === 'string' && /^\d{1,20}$/.test(p.rawAmount) ? p.rawAmount : null,
-          multiplier:
-            typeof p.multiplier === 'number' && Number.isFinite(p.multiplier) && p.multiplier > 0
-              ? p.multiplier
-              : null,
-          evidence: p as Position,
-          expires: p.multiplierChangeAt ?? p.quantityValidUntil,
-          value:
-            typeof p.indicativeValueUsd === 'number' &&
-            Number.isFinite(p.indicativeValueUsd) &&
-            p.indicativeValueUsd >= 0
-              ? p.indicativeValueUsd
-              : null,
-        }
+        // Expired quantity evidence is skipped; it must not hide every other balance.
+        if (p.quantityValidUntil !== undefined && p.quantityValidUntil <= Date.now()) return []
+        return [
+          {
+            symbol: asset.symbol,
+            amount: p.uiAmount,
+            rawAtoms:
+              typeof p.rawAmount === 'string' && /^\d{1,20}$/.test(p.rawAmount) ? p.rawAmount : null,
+            multiplier:
+              typeof p.multiplier === 'number' && Number.isFinite(p.multiplier) && p.multiplier > 0
+                ? p.multiplier
+                : null,
+            evidence: p as Position,
+            expires: p.multiplierChangeAt ?? p.quantityValidUntil,
+            value:
+              typeof p.indicativeValueUsd === 'number' &&
+              Number.isFinite(p.indicativeValueUsd) &&
+              p.indicativeValueUsd >= 0
+                ? p.indicativeValueUsd
+                : null,
+          },
+        ]
       },
     ) as {
       symbol: string
