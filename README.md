@@ -61,3 +61,9 @@ The isolated server retains the prior order code for rollback. Direct USDC swaps
 New mobile work began December 14, 2026. The original DeBro product predates this sprint. Its visual identity, verified catalog, amount semantics and safety checks informed the new native client and standalone API. No web production service was changed. Reference revisions are in PROGRESS.md. The [template license](mobile/LICENSE) is Apache-2.0. DeBro marks and the original app icon from debro-finance/debro-web are owner assets. Provider images remain with their respective owners. Dependency licenses and proprietary material require review before publication.
 
 The [listing](https://superteam.fun/earn/listing/long-tail-seeker-mobile-apps-with-coingecko-data) closes December 15 at 20:59:59 ART. Ask the organizers about the single-track rule given the prior entry. Only the owner may publish this repository, release the APK and submit the public demo.
+
+## Android 1.4
+
+The release supports authenticated estimates while native execution is disabled. Portfolio values use the shared CoinGecko observations and verified mint quantities. When compatible evidence is missing or a multiplier changes, the affected value is unavailable. Holding rows show P&L and average buy price where supplied.
+
+[Owner activation and funded acceptance](PROGRESS.md#14-release)
