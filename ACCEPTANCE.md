@@ -11,3 +11,7 @@ See [release evidence](PROGRESS.md) for tested commits and artifacts. Tests appl
 | Execution | DISABLED | Guest estimates only. No funded order, signature or settlement tested. Use DeBro Web separately |
 | Coverage | PARTIAL | 108 bundled verified listings, five live guest markets. No native ledger history, embedded signing, wallet linking, transfers, full allocation or research |
 | Distribution | OWNER | Review licenses, dependencies, eligibility and signing before any public release |
+| Release 1.1.1 | PASS | ARM64 code 3, matching certificate, v2 and v3 verified, in-place update and cold starts without Metro. No capture permission in packaged manifest |
+| Android guest | PASS | Live markets, retained favorite, Discover search, detail chart, catalog-only MSFTx, external wallet connect, account switch, empty balances, signature check, disconnect, unsigned AAPLx buy |
+| Credential review | REVIEWED | Git and selected logs clear. APK scanner exited 1 on a parser header literal. Source map confirms jose browser key import guard. No key body detected |
+| Not run | OPEN | Offline restoration, physical device, funded balances, authenticated reads, end-to-end Privy, settlement |
