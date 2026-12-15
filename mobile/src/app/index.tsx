@@ -28,8 +28,8 @@ import { fallback, markets, stale, usd, supported, cachedMarkets } from '../mark
 import { navy, grey, red, green, s, Source, Logo, Badge, Icon } from '../components'
 import wordmark from '../wordmark'
 const storage = createMMKV({ id: 'debro.watch' })
-const tabs = ['Markets', 'Portfolio', 'Settings', 'Futures'] as const
-const icons = ['trending-up', 'wallet-outline', 'settings-outline', 'bar-chart-outline'] as const
+const tabs = ['Markets', 'Portfolio', 'Futures', 'Settings'] as const
+const icons = ['trending-up', 'wallet-outline', 'bar-chart-outline', 'settings-outline'] as const
 export default function Index() {
   const [tab, setTab] = useState(0)
   const [search, setSearch] = useState('')
@@ -335,11 +335,11 @@ export default function Index() {
             {tabs.map((name, i) => (
               <Pressable
                 key={name}
-                disabled={i === 3}
+                disabled={i === 2}
                 onPress={() => setTab(i)}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: tab === i, disabled: i === 3 }}
-                style={{ flex: 1, alignItems: 'center', gap: 4, minHeight: 46, opacity: i === 3 ? 0.45 : 1 }}
+                accessibilityState={{ selected: tab === i, disabled: i === 2 }}
+                style={{ flex: 1, alignItems: 'center', gap: 4, minHeight: 46, opacity: i === 2 ? 0.45 : 1 }}
               >
                 <Ionicons name={icons[i]} size={24} color={i === tab ? navy : grey} />
                 <Text style={{ color: i === tab ? navy : grey, fontWeight: i === tab ? '700' : '400', fontSize: 12 }}>

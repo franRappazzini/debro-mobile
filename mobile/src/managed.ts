@@ -1,3 +1,4 @@
+import { units } from './platform.ts'
 type Intent = { wallet: string; assetId: string; mint: string; direction: 'buy' | 'sell'; amount: string; key: string }
 const hash = /^[a-f0-9]{64}$/
 export function bindReview(r: any, i: Intent, now: number) {
@@ -41,7 +42,17 @@ export function bindReview(r: any, i: Intent, now: number) {
     const value = e[field]
     if (!/^\d{1,20}$/.test(String(value))) throw Error('Incomplete fee information')
     fees.push(
-      field.replace('Lamports', '').replace('Fee', '') + ' ' + value + (field === 'feeBps' ? ' bps' : ' lamports'),
+      field === 'feeBps'
+        ? 'Swap fee ' + Number(value) / 100 + '%'
+        : ({
+            networkFeeLamports: 'Network fee',
+            rentFeeLamports: 'Account rent',
+            signatureFeeLamports: 'Signature fee',
+            prioritizationFeeLamports: 'Priority fee',
+          }[field] ?? 'Fee') +
+            ' ' +
+            units(String(value), 9) +
+            ' SOL',
     )
   }
   return {

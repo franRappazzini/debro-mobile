@@ -1,7 +1,7 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { integrationOrigin } from './platform'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { integrationOrigin, positions } from './platform'
 import { useRef, useState, useEffect, useLayoutEffect } from 'react'
-import { Linking, Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
+import { Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { getBase64Decoder, getBase64Encoder } from '@solana/kit'
 import { useSession } from './session'
@@ -39,6 +39,15 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
   }, [])
   const input = side === 'buy' ? 'USDC' : asset.symbol,
     output = side === 'buy' ? asset.symbol : 'USDC'
+  const balances = useQuery({
+    queryKey: ['holdings', id, scope, wallet, 'mainnet'],
+    enabled: !!wallet && !!scope,
+    gcTime: 300000,
+    staleTime: 30000,
+    queryFn: async ({ signal }) => positions(await client(signal), wallet),
+  })
+  const available =
+    balances.data && !balances.isError && now - balances.data.at < 60000 ? balances.data.availableUsdc : null
   const signer = embedded?.find((w) => w.address === wallet)
   const external = () => mwa.chain === 'solana:mainnet' && mwa.store.$selectedAccount.get()?.address === wallet
   async function run(action: 'estimate' | 'review' | 'sign' | 'status' | 'dismiss') {
@@ -133,7 +142,10 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
         {review ? 'Review order' : side === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
       </Text>
       <Text style={s.sub}>Solana mainnet · {kind}</Text>
-      <Text selectable>{wallet}</Text>
+      <Text>
+        {wallet.slice(0, 6)}…{wallet.slice(-5)}
+      </Text>
+      {side === 'buy' && available !== null && <Text style={s.sub}>Available {available} USDC</Text>}
       {pending ? (
         <>
           <Text selectable>{pending}</Text>
@@ -151,7 +163,7 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
           <Text>
             Minimum {review.minimum} {output}
           </Text>
-          <Text>Slippage {review.slippage} bps</Text>
+          <Text>Slippage {review.slippage / 100}%</Text>
           <Text>{review.fees}</Text>
           <Text>Expires in {Math.max(0, Math.ceil((review.expires - now) / 1000))}s</Text>
           {review.mode === 'build' && !external() ? (
@@ -188,14 +200,14 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
               attempt.current = ''
             }}
           />
-          {
+          {!integrationOrigin && (
             <Action
               busy={busy}
               label="Get estimate"
               press={() => run('estimate')}
               disabled={!validAmount(amount, input)}
             />
-          }
+          )}
           {quote &&
             (quote.expires <= now ? (
               <Text>Estimate expired</Text>
@@ -207,7 +219,7 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
                 <Text>
                   Pay {quote.input} {input} · Minimum {quote.minimum} {output}
                 </Text>
-                <Text>Slippage 50 bps · Fee {quote.fee === null ? 'unavailable' : quote.fee + ' bps'}</Text>
+                <Text>Slippage 0.5% · Fee {quote.fee === null ? 'unavailable' : quote.fee / 100 + '%'}</Text>
                 <Text>Expires in {Math.ceil((quote.expires - now) / 1000)}s</Text>
               </>
             ))}
@@ -219,16 +231,7 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
               disabled={!validAmount(amount, input)}
             />
           ) : (
-            <>
-              <Text style={s.sub}>Native order submission unavailable. Start a separate order on DeBro Web.</Text>
-              <Action
-                busy={busy}
-                label="Open DeBro Web"
-                press={() =>
-                  void Linking.openURL('https://app.debro.finance').catch(() => tell('Could not open browser.'))
-                }
-              />
-            </>
+            <Text style={s.sub}>Trading is awaiting activation. Estimates are available.</Text>
           )}
         </>
       )}

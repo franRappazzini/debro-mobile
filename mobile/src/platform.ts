@@ -1,13 +1,10 @@
+import type { Position } from './valuation'
 import catalog from './catalog.json' with { type: 'json' }
 
 const production = 'https://app.debro.finance'
 const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
 export const integrationOrigin =
-  target &&
-  (target === 'https://debro-mobile-integration-2sy9mnylj.vercel.app' ||
-    /^https:\/\/debro-mobile-integration-[a-z0-9-]+-franrappazzini98outlookcoms-projects\.vercel\.app$/.test(target))
-    ? target
-    : null
+  target && target === 'https://debro-mobile-integration-38ctd30p9.vercel.app' ? target : null
 export type Get = (path: string, body?: object) => Promise<any>
 export function platform(token: string, signal: AbortSignal, scope = '', integration = false): Get {
   if (!token || /\s/.test(token)) throw Error('Missing session')
@@ -68,15 +65,17 @@ export async function positions(get: Get, wallet: string) {
     throw Error('Unavailable holdings')
   return {
     at: data.fetchedAt,
+    availableUsdc: data.fundsStatus === 'fresh' ? units(data.usdcAvailableAtoms, 6) : null,
     usdc: data.fundsStatus === 'fresh' ? units(data.usdcTotalAtoms, 6) : null,
     sol: data.fundsStatus === 'fresh' ? units(data.solLamports, 9) : null,
     rows: data.positions.map(
       (p: {
-        asset: { mint: string }
+        asset: Position['asset']
         uiAmount: string
         decimals: number
         indicativeValueUsd?: number
         quantityValidUntil?: number
+        multiplierChangeAt?: number
       }) => {
         const asset = catalog.find((a) => a.mint === p.asset.mint)
         if (
@@ -90,6 +89,8 @@ export async function positions(get: Get, wallet: string) {
         return {
           symbol: asset.symbol,
           amount: p.uiAmount,
+          evidence: p as Position,
+          expires: p.multiplierChangeAt ?? p.quantityValidUntil,
           value:
             typeof p.indicativeValueUsd === 'number' &&
             Number.isFinite(p.indicativeValueUsd) &&
@@ -98,7 +99,7 @@ export async function positions(get: Get, wallet: string) {
               : null,
         }
       },
-    ) as { symbol: string; amount: string; value: number | null }[],
+    ) as { symbol: string; amount: string; value: number | null; evidence: Position; expires?: number }[],
   }
 }
 export async function profit(get: Get, wallet: string) {
@@ -202,9 +203,15 @@ export async function historyPage(get: Get, wallet: string, before = '') {
     }[],
   }
 }
-export async function marketRows(get: Get) {
+export async function marketObservations(get: Get) {
   const { assets } = await get('assets/market-data')
   if (!Array.isArray(assets) || !assets.length || assets.length > 500) throw Error('Invalid market feed')
+  return assets
+}
+export async function marketRows(get: Get) {
+  return projectMarkets(await marketObservations(get))
+}
+export function projectMarkets(assets: any[]) {
   return assets.flatMap((row) => {
     const a = catalog.find((a) => a.mint === row.mint)
     if (

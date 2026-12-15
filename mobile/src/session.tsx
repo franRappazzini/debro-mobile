@@ -2,7 +2,7 @@ import { usePrivy, useEmbeddedSolanaWallet } from '@privy-io/expo'
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { AppState } from 'react-native'
-import { association, platform, marketRows, type Get } from './platform'
+import { association, platform, marketObservations, projectMarkets, type Get } from './platform'
 import { normalize } from './marketData'
 import { fallback, type Asset } from './market'
 
@@ -17,6 +17,7 @@ type Session = {
   refresh: () => void
   client: (signal: AbortSignal, integration?: boolean) => Promise<Get>
   markets?: Asset[]
+  observations?: ReturnType<typeof marketObservations> extends Promise<infer T> ? T : never
   failed?: boolean
   embedded?: ReturnType<typeof useEmbeddedSolanaWallet>['wallets']
 }
@@ -92,7 +93,10 @@ function Active({ id, children }: { id: string; children: ReactNode }) {
     enabled: !!scope,
     gcTime: 0,
     refetchInterval: 60000,
-    queryFn: async ({ signal }) => normalize(await marketRows(await client(signal)), fallback, Date.now()),
+    queryFn: async ({ signal }) => {
+      const observations = await marketObservations(await client(signal))
+      return { observations, assets: normalize(projectMarkets(observations), fallback, Date.now()) }
+    },
   })
   return (
     <Context.Provider
@@ -106,7 +110,8 @@ function Active({ id, children }: { id: string; children: ReactNode }) {
         client,
         ready: !!data,
         embedded,
-        markets: feed.data,
+        markets: feed.data?.assets,
+        observations: feed.data?.observations,
         failed: feed.isError,
         refresh: () => {
           void refresh()

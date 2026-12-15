@@ -1,15 +1,15 @@
+import { compatibleMarketValuation } from './valuation'
 import { PrivyProvider, usePrivy, useLoginWithEmail, useLoginWithSiws } from '@privy-io/expo'
 import { useMobileWallet, fromUint8Array } from '@wallet-ui/react-native-kit'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import wordmark from './wordmark'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ScrollView, RefreshControl, Pressable, Text, TextInput, View } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { positions, profit, historyPage, integrationOrigin } from './platform'
 import { SessionProvider, useSession } from './session'
-import { s, red, Source } from './components'
-import { Logo } from './components'
+import { Logo, s, red, Source } from './components'
 import { stamp, usd, type Asset } from './market'
 
 const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID
@@ -241,7 +241,26 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
     queryFn: async ({ signal }) => historyPage(await client(signal, true), wallet, cursor),
   })
   const data = { holdings: q.data, pnl: pnl.data }
-  const rows = data.holdings?.rows
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  const rows = data.holdings?.rows.map((p) => {
+    const valuation = compatibleMarketValuation(
+      p.evidence,
+      session.observations?.find((row) => row?.mint === p.evidence.asset.mint),
+    )
+    const expired = p.expires !== undefined && p.expires <= now
+    const aged =
+      valuation?.observedAt == null || valuation.observedAt > now + 60000 || now - valuation.observedAt > 86400000
+    return {
+      ...p,
+      value: expired ? null : aged ? p.value : (valuation?.value ?? p.value),
+      stale: valuation?.stale && (session.failed || now - (valuation.observedAt ?? 0) > 900000),
+    }
+  })
+  const pnlBySymbol = new Map(data.pnl?.rows.map((row) => [row.symbol, row]))
   const total = rows?.every((p) => p.value !== null) ? rows.reduce((sum, p) => sum + (p.value ?? 0), 0) : null
   return (
     <ScrollView
@@ -278,20 +297,35 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
                 </Text>
               )}
               <Text style={s.title}>Portfolio value · {usd(total)}</Text>
-              <Text style={s.sub}>Holdings value</Text>
+              <Text style={s.sub}>
+                Available USDC ·{' '}
+                {format(
+                  data.holdings && !q.isError && now - data.holdings.at < 60000 ? data.holdings.availableUsdc : null,
+                )}
+              </Text>
               {q.isError && <Text style={s.sub}>Balances could not refresh</Text>}
               {data.holdings ? (
                 <>
                   <Text style={s.sub}>As of {stamp(data.holdings.at)}</Text>
                   {!data.holdings.rows.length && <Text>No positions reported.</Text>}
-                  {data.holdings.rows.map((p) => {
+                  {rows?.map((p) => {
+                    const result = pnlBySymbol.get(p.symbol)
                     const asset = assets.find((a) => a.symbol === p.symbol)
                     return (
                       <Pressable style={[s.row, { paddingVertical: 10 }]} onPress={() => open(p.symbol)} key={p.symbol}>
                         {asset && <Logo asset={asset} />}
-                        <Text style={{ flex: 1 }}>
-                          {p.symbol} · {format(p.amount)}
-                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <Text>
+                            {p.symbol} · {format(p.amount)}
+                          </Text>
+                          {result && (
+                            <Text style={s.sub}>
+                              Avg buy {format(result.average, true)} · Realized {format(result.realized, true)} ·
+                              Unrealized {format(result.unrealized, true)}
+                            </Text>
+                          )}
+                          {p.stale && p.value !== null && <Text style={s.sub}>Last known value</Text>}
+                        </View>
                         <Text>{usd(p.value)}</Text>
                       </Pressable>
                     )
@@ -300,28 +334,11 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
               ) : (
                 <Text>Holdings unavailable</Text>
               )}
-              <Text style={s.title}>Profit and loss · USD</Text>
-              {data.pnl ? (
-                <>
-                  <Text style={s.sub}>
-                    Retrieved {stamp(data.pnl.at)}
-                    {data.pnl.complete ? '' : ' · Partial'}
-                  </Text>
-                  {!data.pnl.rows.length && <Text>No token results reported.</Text>}
-                  {data.pnl.rows.map((p) => (
-                    <View key={p.symbol}>
-                      <Text style={s.title}>{p.symbol}</Text>
-                      <Text>
-                        Realized {format(p.realized, true)} · Unrealized {format(p.unrealized, true)}
-                      </Text>
-                      <Text>Average buy {format(p.average, true)}</Text>
-                    </View>
-                  ))}
-                </>
-              ) : (
-                <Text>Profit and loss unavailable</Text>
-              )}
-
+              <Text style={s.sub}>
+                {data.pnl
+                  ? (data.pnl.complete ? 'P&L as of ' : 'Partial P&L as of ') + stamp(data.pnl.at)
+                  : 'P&L unavailable'}
+              </Text>
               <Source />
             </View>
           )}
