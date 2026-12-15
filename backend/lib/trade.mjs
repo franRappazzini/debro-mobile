@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { PublicKey } from '@solana/web3.js'
 import bs58 from 'bs58'
 import { assets, equities } from './catalog.mjs'
-import { portfolio, rpc, toAtoms, toAmount } from './chain.mjs'
+import { portfolio, rpc, toAtoms, toAmount, walletKey } from './chain.mjs'
 import { limit, readJson } from './http.mjs'
 import { TradeError, check, atoms, packet, inspect } from './trade-wire.mjs'
 
@@ -49,20 +49,26 @@ export async function quote(inputMint, outputMint, amount, taker) {
   }
 }
 
-export function validateOrder(o, wallet, input, output, amount) {
-  check(o.transaction && !o.errorCode, 'No funded route available. Check SOL and token balances.')
-  check(o.router === 'metis' && o.taker === wallet && o.gasless === false &&
-    o.signatureFeePayer === wallet && o.inputMint === input.mint && o.outputMint === output.mint &&
+function validateQuote(o, input, output, amount) {
+  check(o && !o.error && !o.errorMessage && !o.errorCode && !o.referralAccount && !o.referralFee &&
+    !o.receiver && !o.payer && (o.transactionVersion === undefined || o.transactionVersion === 0) &&
+    o.router === 'metis' && o.inputMint === input.mint && o.outputMint === output.mint &&
     o.swapMode === 'ExactIn' && o.slippageBps === slippageBps && o.inAmount === amount &&
-    Array.isArray(o.routePlan) && o.routePlan.length && !o.referralAccount && !o.receiver)
-  check(Number.isFinite(o.priceImpact) && Math.abs(o.priceImpact) <= 3, 'Unverified or excessive price impact.')
-  check(typeof o.requestId === 'string' && /^[\w-]{1,128}$/.test(o.requestId) &&
-    typeof o.lastValidBlockHeight === 'string' && /^[1-9]\d{0,14}$/.test(o.lastValidBlockHeight))
+    Array.isArray(o.routePlan) && o.routePlan.length)
   const out = atoms(o.outAmount)
   const floor = atoms(o.otherAmountThreshold)
   check(floor > 0n && floor <= out && floor >= out * BigInt(10000 - slippageBps) / 10000n)
-  check(Number.isInteger(o.feeBps) && o.feeBps >= 0 && o.feeBps <= 50 && o.feeMint === cash.mint &&
-    o.platformFee?.feeMint === o.feeMint && o.platformFee.feeBps === o.feeBps)
+  check(Number.isInteger(o.feeBps) && o.feeBps >= 0 && o.feeBps <= 50 && o.feeMint === cash.mint)
+}
+
+export function validateOrder(o, wallet, input, output, amount) {
+  validateQuote(o, input, output, amount)
+  check(o.transaction && !o.errorCode, 'No funded route available. Check SOL and token balances.')
+  check(o.taker === wallet && o.gasless === false && o.signatureFeePayer === wallet)
+  check(Number.isFinite(o.priceImpact) && Math.abs(o.priceImpact) <= 3, 'Unverified or excessive price impact.')
+  check(typeof o.requestId === 'string' && /^[\w-]{1,128}$/.test(o.requestId) &&
+    typeof o.lastValidBlockHeight === 'string' && /^[1-9]\d{0,14}$/.test(o.lastValidBlockHeight))
+  check(o.platformFee?.feeMint === o.feeMint && o.platformFee.feeBps === o.feeBps)
   for (const name of ['signature', 'prioritization', 'rent']) {
     const value = o[name + 'FeeLamports']
     check(Number.isSafeInteger(value) && value >= 0 && (!value || o[name + 'FeePayer'] === wallet))
@@ -91,15 +97,25 @@ function legs(snapshot, symbol, side, amount) {
   return {input, output, debit}
 }
 
+function validateIntent(wallet, symbol, side, amount) {
+  let key
+  try {
+    key = walletKey(wallet)
+  } catch {
+    throw new TradeError('Invalid wallet.')
+  }
+  check(PublicKey.isOnCurve(key.toBytes()) && equities.some(a => a.symbol === symbol) &&
+    ['buy', 'sell'].includes(side) && typeof amount === 'string' && /^(0|[1-9]\d{0,19})(\.\d{1,8})?$/.test(amount) &&
+    /[1-9]/.test(amount) && (side === 'sell' || (amount.split('.')[1]?.length ?? 0) <= 6), 'Invalid wallet or order.')
+}
+
 export async function estimate({wallet, symbol, side, amount}) {
+  validateIntent(wallet, symbol, side, amount)
   const snapshot = await portfolio(wallet)
   const {input, output, debit} = legs(snapshot, symbol, side, amount)
   const o = await quote(input.mint, output.mint, debit)
-  check(o.taker === null && o.transaction === null && o.router === 'metis' &&
-    o.inputMint === input.mint && o.outputMint === output.mint && o.inAmount === debit &&
-    o.swapMode === 'ExactIn' && o.slippageBps === slippageBps &&
-    Number.isInteger(o.feeBps) && o.feeBps >= 0 && o.feeBps <= 50 && o.feeMint === cash.mint &&
-    atoms(o.outAmount) >= atoms(o.otherAmountThreshold) && atoms(o.otherAmountThreshold) > 0n &&
+  validateQuote(o, input, output, debit)
+  check(o.taker === null && o.transaction === null &&
     snapshot.validUntil > Date.now(), 'No current estimate available.')
   return {wallet, symbol, side, inputSymbol:input.symbol, outputSymbol:output.symbol,
     inputAmount:toAmount(debit,input.decimals,input.multiplier),
@@ -111,14 +127,14 @@ export async function estimate({wallet, symbol, side, amount}) {
 function funds(snapshot, symbol, side, amount) {
   const {input, output, debit} = legs(snapshot, symbol, side, amount)
   const balance = sym => snapshot.balances.find(b => b.symbol === sym)
+  check(output.canReceive === true, 'Your receiving account cannot accept this token.')
   check(atoms(debit) > 0n && atoms(input.spendableAtoms) >= atoms(debit), 'Insufficient spendable token balance.')
   return { input, output, debit, sol: atoms(balance('SOL').spendableAtoms) }
 }
 
 export async function order({ wallet, symbol, side, amount }) {
   secret()
-  check(typeof wallet === 'string' && wallet.length <= 44 && PublicKey.isOnCurve(wallet) &&
-    equities.some(a => a.symbol === symbol) && ['buy', 'sell'].includes(side), 'Invalid wallet or order.')
+  validateIntent(wallet, symbol, side, amount)
   const snapshot = await portfolio(wallet)
   const { input, output, debit, sol } = funds(snapshot, symbol, side, amount)
   const o = await quote(input.mint, output.mint, debit, wallet)
@@ -130,12 +146,13 @@ export async function order({ wallet, symbol, side, amount }) {
     rpc('simulateTransaction', [o.transaction, { encoding: 'base64', commitment, minContextSlot: snapshot.slot, sigVerify: false, innerInstructions: true }]),
     rpc('getBlockHeight', [{ commitment }])
   ])
+  check(Number.isSafeInteger(sim.context?.slot) && sim.context.slot >= snapshot.slot)
   const floor = inspect(msg, sim.value, o, input, output)
   check(Number.isSafeInteger(height) && height > 0)
   const expiresAt = Math.min(snapshot.validUntil, Date.now() + 25000,
     Date.now() + (Number(o.lastValidBlockHeight) - height - 8) * 300)
   check(expiresAt > Date.now() + 5000, 'Quote expired. Request a fresh quote.')
-  const ticket = seal({ wallet, hash, symbol, side, amount, debit, cost, expiresAt,
+  const ticket = seal({ wallet, hash, slot: sim.context.slot, symbol, side, amount, debit, cost, expiresAt,
     scales: [input.multiplier, output.multiplier], requestId: o.requestId, lastValidBlockHeight: o.lastValidBlockHeight })
   const display = (leg, raw) => toAmount(raw, leg.decimals, leg.multiplier)
   return { wallet, symbol, side, inputSymbol: input.symbol, outputSymbol: output.symbol,
@@ -149,9 +166,11 @@ export async function status({ signature }, call = rpc) {
   check(typeof signature === 'string' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(signature) &&
     bs58.decode(signature).length === 64, 'Invalid signature.')
   const { value } = await call('getSignatureStatuses', [[signature], { searchTransactionHistory: true }])
-  const [row] = value
+  const row = Array.isArray(value) && value.length === 1 ? value[0] : null
+  const failed = typeof row?.err === 'string' ? row.err.length > 0 :
+    row?.err && typeof row.err === 'object' && !Array.isArray(row.err) && Object.keys(row.err).length === 1
   const confirmed = ['confirmed', 'finalized'].includes(row?.confirmationStatus)
-  return { signature, status: confirmed && row.err === null ? 'confirmed' : confirmed && row.err ? 'failed' : 'unknown' }
+  return { signature, status: confirmed && row.err === null ? 'confirmed' : confirmed && failed ? 'failed' : 'unknown' }
 }
 
 const sent = new Map()
@@ -182,7 +201,9 @@ export async function submit(terms, signedTransaction, signature, send = readJso
 export async function execute({ wallet, ticket, signedTransaction }) {
   const terms = open(ticket, wallet)
   const { signature } = packet(signedTransaction, wallet, terms.hash)
-  const [snapshot, height] = await Promise.all([portfolio(wallet), rpc('getBlockHeight', [{ commitment }])])
+  if (sent.has(signature)) return { signature, status: 'unknown' }
+  const [snapshot, height] = await Promise.all([portfolio(wallet), rpc('getBlockHeight', [{ commitment, minContextSlot: terms.slot }])])
+  check(snapshot.slot >= terms.slot, 'Wallet data is stale. Request a fresh quote.')
   const { input, output, debit, sol } = funds(snapshot, terms.symbol, terms.side, terms.amount)
   check(terms.scales[0] === input.multiplier && terms.scales[1] === output.multiplier &&
     debit === terms.debit && sol >= BigInt(terms.cost), 'Wallet balance or token scale changed.')
@@ -197,14 +218,18 @@ export function post(name, handler) {
     try {
       check(req.method === 'POST', 'POST required.', 405)
       limit(req, name, 12)
-      check(/^application\/json(?:;|$)/i.test(req.headers['content-type']) && !req.url.includes('?') &&
+      check(/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type']) && !req.url.includes('?') &&
         Number(req.headers['content-length'] ?? 0) <= 8192, 'Invalid request.')
       const body = req.body
-      check(body && typeof body === 'object' && !Array.isArray(body) && JSON.stringify(body).length <= 8192,
+      check(body && typeof body === 'object' && !Array.isArray(body) && Buffer.byteLength(JSON.stringify(body)) <= 8192,
         'Expected a JSON object.')
+      const fields = name === 'execute' ? ['wallet', 'ticket', 'signedTransaction'] : ['wallet', 'symbol', 'side', 'amount']
+      check(Object.keys(body).length === fields.length && fields.every(k => Object.hasOwn(body, k) &&
+        typeof body[k] === 'string'), 'Invalid request.')
       result = await handler(body)
     } catch (err) {
       const code = err.status === 429 ? 429 : err instanceof TradeError ? err.status : 502
+      if (code === 429) res.setHeader('Retry-After', '60')
       const error = code === 429 ? 'Rate limited. Try again in one minute.' :
         err instanceof TradeError ? err.message : 'Unable to verify the swap. Please refresh.'
       return res.status(code).json({ error, submitted: false })

@@ -65,11 +65,15 @@ export function scaleFor(mint, asset, seconds, expires) {
   const info = mint?.data?.parsed?.info
   ensure(mint?.owner === asset.program && mint.executable === false && mint.data.parsed.type === 'mint' &&
     info.isInitialized === true && info.decimals === asset.decimals)
-  if (asset.symbol === 'USDC') return {multiplier: '1', expires}
+  if (asset.symbol === 'USDC') {
+    ensure((mint.data.space ?? mint.space) === 82 && info.extensions === undefined)
+    return {multiplier: '1', expires}
+  }
   const extensions = info.extensions
   const allowed = ['metadataPointer', 'permanentDelegate', 'defaultAccountState', 'scaledUiAmountConfig',
     'pausableConfig', 'confidentialTransferMint', 'transferHook', 'tokenMetadata']
-  ensure(Array.isArray(extensions) && extensions.every(e => allowed.includes(e.extension)) &&
+  ensure(Array.isArray(extensions) && extensions.length <= allowed.length &&
+    extensions.every(e => allowed.includes(e.extension) && e.state && typeof e.state === 'object') &&
     new Set(extensions.map(e => e.extension)).size === extensions.length)
   const config = extensions.find(e => e.extension === 'scaledUiAmountConfig')?.state
   const paused = extensions.find(e => e.extension === 'pausableConfig')?.state.paused
@@ -90,6 +94,46 @@ export function walletKey(wallet) {
   fail(400, 'Invalid wallet')
 }
 
+// Transfer restrictions do not erase holdings. A guard on owner-signed CPIs
+// affects the input, and incoming memo requirements affect the output.
+function permissions(token, mint, isUsdc) {
+  if (!token) {
+    const defaults = mint.data.parsed.info.extensions?.find(e => e.extension === 'defaultAccountState')
+    return { canSpend:false, canReceive:!defaults || defaults.state.accountState === 'initialized' }
+  }
+  const info = token.data.parsed.info
+  const extensions = info.extensions ?? []
+  const locked = { canSpend:false, canReceive:false }
+  if (info.state !== 'initialized' || !Array.isArray(extensions) || extensions.length > 8 ||
+      (isUsdc && extensions.length) || (!extensions.length && (token.data.space ?? token.space ?? 165) !== 165) ||
+      new Set(extensions.map(e => e?.extension)).size !== extensions.length) return locked
+  let canSpend = true
+  let canReceive = true
+  for (const item of extensions) {
+    const state = item?.state
+    switch (item?.extension) {
+      case 'immutableOwner':
+      case 'pausableAccount':
+        break
+      case 'transferHookAccount':
+        if (state?.transferring !== false) return locked
+        break
+      case 'cpiGuard':
+        canSpend = state?.lockCpi === false
+        break
+      case 'memoTransfer':
+        canReceive &&= state?.requireIncomingTransferMemos === false
+        break
+      case 'confidentialTransferAccount':
+        canReceive &&= state?.allowNonConfidentialCredits === true
+        break
+      default:
+        return locked
+    }
+  }
+  return { canSpend, canReceive }
+}
+
 export async function portfolio(wallet) {
   const owner = walletKey(wallet)
   const atas = assets.map(({program, mint}) => PublicKey.findProgramAddressSync([
@@ -97,18 +141,18 @@ export async function portfolio(wallet) {
   ], associated)[0].toBase58())
   const addresses = [clock, wallet, ...assets.map(a => a.mint), ...atas]
   const snapshot = await rpc('getMultipleAccounts', [addresses, {encoding:'jsonParsed', commitment:'confirmed'}])
-  ensure(snapshot.value.length === addresses.length)
+  ensure(Array.isArray(snapshot?.value) && snapshot.value.length === addresses.length)
   const [sys, native, ...accounts] = snapshot.value
   const info = sys.data.parsed.info
   const updatedAt = Date.now()
   const seconds = info.unixTimestamp
   ensure(sys.owner === 'Sysvar1111111111111111111111111111111111111' && sys.executable === false &&
-    sys.data.parsed.type === 'clock' && Number.isSafeInteger(seconds) && Number.isSafeInteger(info.slot) &&
+    sys.data.parsed.type === 'clock' && Number.isSafeInteger(seconds) && Number.isSafeInteger(info.slot) && info.slot > 0 &&
     snapshot.context.slot === info.slot && seconds * 1000 <= updatedAt + 5000 && seconds * 1000 > updatedAt - 60000)
   let validUntil = Math.min(updatedAt + 30000, seconds * 1000 + 60000)
   const balances = assets.map((asset, index) => {
     const {symbol, decimals, mint, program} = asset
-    const ata = atas[index]
+    const identity = {symbol, ata:atas[index], mint, program, decimals}
     const token = accounts[assets.length + index]
     let atoms = null
     try {
@@ -123,16 +167,18 @@ export async function portfolio(wallet) {
       const {multiplier, expires} = scaleFor(accounts[index], asset, seconds, validUntil)
       ensure(expires > updatedAt)
       validUntil = expires
-      const spendableAtoms = token?.data.parsed.info.state === 'initialized' ? atoms : '0'
-      return {symbol, ata, atoms, spendableAtoms, amount: toAmount(atoms, decimals, multiplier), multiplier}
+      const {canSpend, canReceive} = permissions(token, accounts[index], symbol === 'USDC')
+      const spendableAtoms = canSpend ? atoms : '0'
+      return {...identity, atoms, spendableAtoms, canReceive, amount:toAmount(atoms, decimals, multiplier), multiplier}
     } catch {
-      return {symbol, ata, atoms, spendableAtoms:'0', amount:null, multiplier:null}
+      return {...identity, atoms, spendableAtoms:'0', canReceive:false, amount:null, multiplier:null}
     }
   })
   const lamports = native === null ? 0 : native.lamports
   ensure(Number.isSafeInteger(lamports) && lamports >= 0)
   const atoms = String(lamports)
-  const spendableAtoms = native?.owner === '11111111111111111111111111111111' && native.space === 0 ? atoms : '0'
-  balances.push({symbol:'SOL', atoms, amount:toAmount(atoms, 9, '1'), multiplier:'1', spendableAtoms})
-  return {balances, updatedAt, validUntil, slot: info.slot}
+  const spendableAtoms = native?.owner === '11111111111111111111111111111111' &&
+    native.executable === false && native.space === 0 ? atoms : '0'
+  balances.push({symbol:'SOL', decimals:9, atoms, amount:toAmount(atoms, 9, '1'), multiplier:'1', spendableAtoms})
+  return {wallet, balances, updatedAt, validUntil, slot:info.slot}
 }

@@ -2,26 +2,91 @@
   {
     "mint": "XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp",
     "symbol": "AAPLx",
-    "name": "Apple"
+    "name": "Apple",
+    "kind": "stock"
   },
   {
     "mint": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh",
     "symbol": "NVDAx",
-    "name": "NVIDIA"
+    "name": "NVIDIA",
+    "kind": "stock"
   },
   {
     "mint": "XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB",
     "symbol": "TSLAx",
-    "name": "Tesla"
+    "name": "Tesla",
+    "kind": "stock"
   },
   {
     "mint": "XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W",
     "symbol": "SPYx",
-    "name": "SPDR S&P 500 ETF"
+    "name": "SPDR S&P 500 ETF",
+    "kind": "etf"
   },
   {
     "mint": "Xs8S1uUs1zvS2p7iwtsG3b6fkhpvmwz4GYU3gWAmWHZ",
     "symbol": "QQQx",
-    "name": "Invesco QQQ ETF"
+    "name": "Invesco QQQ ETF",
+    "kind": "etf"
+  },
+  {
+    "mint": "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re",
+    "symbol": "GLDx",
+    "name": "SPDR Gold Shares",
+    "kind": "etf"
+  },
+  {
+    "mint": "XspzcW1PRtgf6Wj92HCiZdjzKCyFekVD8P5Ueh3dRMX",
+    "symbol": "MSFTx",
+    "name": "Microsoft",
+    "kind": "stock"
+  },
+  {
+    "mint": "XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN",
+    "symbol": "GOOGLx",
+    "name": "Alphabet",
+    "kind": "stock"
+  },
+  {
+    "mint": "Xs3eBt7uRfJX8QUs4suhyU8p2M6DoUDrJyWBa8LLZsg",
+    "symbol": "AMZNx",
+    "name": "Amazon",
+    "kind": "stock"
+  },
+  {
+    "mint": "Xsa62P5mvPszXL1krVUnU5ar38bBSVcWAB6fmPCo5Zu",
+    "symbol": "METAx",
+    "name": "Meta Platforms",
+    "kind": "stock"
+  },
+  {
+    "mint": "XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ",
+    "symbol": "MSTRx",
+    "name": "Strategy",
+    "kind": "stock"
+  },
+  {
+    "mint": "Xs7ZdzSHLU9ftNJsii5fCeJhoRWSC32SQGzGQtePxNu",
+    "symbol": "COINx",
+    "name": "Coinbase",
+    "kind": "stock"
+  },
+  {
+    "mint": "XsoBhf2ufR8fTyNSjqfU71DYGaE6Z3SUGAidpzriAA4",
+    "symbol": "PLTRx",
+    "name": "Palantir",
+    "kind": "stock"
+  },
+  {
+    "mint": "XsXcJ6GZ9kVnjqGsjBnktRcuwMBmvKWh8S93RefZ1rF",
+    "symbol": "AMDx",
+    "name": "AMD",
+    "kind": "stock"
+  },
+  {
+    "mint": "XsEH7wWfJJu2ZT3UCFeVfALnVA6CP5ur7Ee11KmzVpL",
+    "symbol": "NFLXx",
+    "name": "Netflix",
+    "kind": "stock"
   }
 ]
