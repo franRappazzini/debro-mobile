@@ -95,7 +95,8 @@ function Active({ id, children }: { id: string; children: ReactNode }) {
     refetchInterval: 60000,
     queryFn: async ({ signal }) => {
       const observations = await marketObservations(await client(signal))
-      return { observations, assets: normalize(projectMarkets(observations), fallback, Date.now()) }
+      const prices = projectMarkets(observations)
+      return { observations, assets: prices.length ? normalize(prices, fallback, Date.now()) : undefined }
     },
   })
   return (

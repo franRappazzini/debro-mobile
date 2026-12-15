@@ -213,7 +213,7 @@ export async function marketRows(get: Get) {
 }
 export function projectMarkets(assets: any[]) {
   return assets.flatMap((row) => {
-    const a = catalog.find((a) => a.mint === row.mint)
+    const a = catalog.find((a) => a.mint === row?.mint)
     if (
       !a ||
       row.assetId !== a.symbol.toLowerCase() ||
