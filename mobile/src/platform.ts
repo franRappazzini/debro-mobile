@@ -4,7 +4,7 @@ import catalog from './catalog.json' with { type: 'json' }
 const production = 'https://app.debro.finance'
 const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
 export const integrationOrigin =
-  target && target === 'https://debro-mobile-integration-8s7jgc2qz.vercel.app' ? target : null
+  target && target === 'https://debro-mobile-integration-m98l6olji.vercel.app' ? target : null
 export type Get = (path: string, body?: object) => Promise<any>
 // Sanitized failure details from the DeBro API. Only the closed error code,
 // reason and the server's already user-facing message are retained; never the
@@ -100,6 +100,8 @@ export async function positions(get: Get, wallet: string) {
       (p: {
         asset: Position['asset']
         uiAmount: string
+        rawAmount?: string
+        multiplier?: number
         decimals: number
         indicativeValueUsd?: number
         quantityValidUntil?: number
@@ -117,6 +119,12 @@ export async function positions(get: Get, wallet: string) {
         return {
           symbol: asset.symbol,
           amount: p.uiAmount,
+          rawAtoms:
+            typeof p.rawAmount === 'string' && /^\d{1,20}$/.test(p.rawAmount) ? p.rawAmount : null,
+          multiplier:
+            typeof p.multiplier === 'number' && Number.isFinite(p.multiplier) && p.multiplier > 0
+              ? p.multiplier
+              : null,
           evidence: p as Position,
           expires: p.multiplierChangeAt ?? p.quantityValidUntil,
           value:
@@ -127,7 +135,15 @@ export async function positions(get: Get, wallet: string) {
               : null,
         }
       },
-    ) as { symbol: string; amount: string; value: number | null; evidence: Position; expires?: number }[],
+    ) as {
+      symbol: string
+      amount: string
+      rawAtoms: string | null
+      multiplier: number | null
+      value: number | null
+      evidence: Position
+      expires?: number
+    }[],
   }
 }
 export async function profit(get: Get, wallet: string) {

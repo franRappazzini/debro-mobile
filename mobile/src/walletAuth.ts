@@ -12,6 +12,29 @@ function sameBytes(left: Uint8Array, right: Uint8Array) {
  * valid signature into a wrong SIWS submission. Returns the 64-byte signature,
  * or null when the payload does not prove ownership of the wallet.
  */
+export function compatibleWalletSession(accounts: unknown) {
+  if (!Array.isArray(accounts)) return false
+  return accounts.some((value) => {
+    const account = value as {
+      type?: unknown
+      chain_type?: unknown
+      address?: unknown
+      wallet_client?: unknown
+      wallet_client_type?: unknown
+      connector_type?: unknown
+    } | null
+    return (
+      account?.type === 'wallet' &&
+      account.chain_type === 'solana' &&
+      typeof account.address === 'string' &&
+      /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(account.address) &&
+      account.wallet_client !== 'privy' &&
+      account.wallet_client_type !== 'privy' &&
+      account.connector_type !== 'embedded'
+    )
+  })
+}
+
 export function verifySignedMessage(payload: Uint8Array, message: Uint8Array, wallet: string) {
   let key: Uint8Array
   try {

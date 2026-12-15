@@ -1,17 +1,16 @@
 import { compatibleMarketValuation } from './valuation'
-import { PrivyProvider, usePrivy, useLoginWithEmail, useLoginWithSiws } from '@privy-io/expo'
+import { PrivyProvider, usePrivy, useLoginWithSiws } from '@privy-io/expo'
 import { useMobileWallet, fromUint8Array } from '@wallet-ui/react-native-kit'
-import { signWalletMessage, WalletSignInError, type RawWallet } from './walletAuth'
+import { compatibleWalletSession, signWalletMessage, WalletSignInError, type RawWallet } from './walletAuth'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import wordmark from './wordmark'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   ScrollView,
   RefreshControl,
   Pressable,
   Text,
-  TextInput,
   View,
   ActivityIndicator,
   Linking,
@@ -82,31 +81,80 @@ export function Account() {
   )
 }
 export function LoginGate({ children }: { children: ReactNode }) {
-  const { user, isReady, error } = usePrivy()
-  if (isReady && user && !error) return <>{children}</>
+  const { user, isReady, error, logout } = usePrivy()
+  const cache = useQueryClient()
+  const [clearing, setClearing] = useState<'idle' | 'failed'>('idle')
+  const attempted = useRef<string | null>(null)
+  const compatible = !!user && compatibleWalletSession(user.linked_accounts)
+  const incompatible = isReady && !!user && !error && !compatible
+  const session = incompatible ? (user.id ?? '') : null
+  useEffect(() => {
+    if (session === null) {
+      attempted.current = null
+      return
+    }
+    if (attempted.current === session) return
+    attempted.current = session
+    let active = true
+    logout()
+      .then(() => {
+        if (!active) return
+        cache.clear()
+        setClearing('idle')
+      })
+      .catch(() => {
+        if (active) setClearing('failed')
+      })
+    return () => {
+      active = false
+    }
+  }, [session, logout, cache])
+  if (isReady && compatible && !error) return <>{children}</>
   return (
     <SafeAreaView style={s.page}>
       <ScrollView
-        contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center' }]}
+        contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', alignItems: 'center' }]}
         keyboardShouldPersistTaps="handled"
       >
-        <SvgXml xml={wordmark} width={142} height={36} />
-        <Text style={s.h1}>Sign in to DeBro</Text>
-        {isReady && !error ? (
-          <Login />
-        ) : (
-          <Text>{error ? 'Sign-in unavailable. Reopen DeBro to retry.' : 'Checking session…'}</Text>
-        )}
+        <View style={{ width: '100%', maxWidth: 420, alignItems: 'center', gap: 14 }}>
+          <SvgXml xml={wordmark} width={142} height={36} />
+          <Text style={[s.h1, { textAlign: 'center' }]}>Sign in to DeBro</Text>
+          {incompatible ? (
+            clearing === 'failed' ? (
+              <>
+                <Text style={[s.sub, { textAlign: 'center' }]}>
+                  Could not clear the previous embedded session. Retry before signing in.
+                </Text>
+                <Button
+                  label="Retry sign-in reset"
+                  onPress={() => {
+                    attempted.current = null
+                    setClearing('idle')
+                  }}
+                />
+              </>
+            ) : (
+              <Text style={s.sub}>Clearing incompatible embedded session…</Text>
+            )
+          ) : isReady && !error ? (
+            <Login />
+          ) : (
+            <Text style={s.sub}>
+              {error ? 'Sign-in unavailable. Reopen DeBro to retry.' : 'Checking session…'}
+            </Text>
+          )}
+        </View>
       </ScrollView>
     </SafeAreaView>
   )
 }
 function Login() {
-  const [emailMode, setEmailMode] = useState(false)
   const { connectAnd, store, chain, identity } = useMobileWallet()
   const { generateMessage, login } = useLoginWithSiws()
   const [signer, setSigner] = useState('')
   const [diagnostic, setDiagnostic] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(false)
   function reason(phase: string, error: unknown) {
     let base: string
     if (error instanceof WalletLoginNotice || error instanceof WalletSignInError) base = error.message
@@ -126,10 +174,10 @@ function Login() {
           base = 'The wallet signature could not be verified. Use the wallet account linked to DeBro.'
           break
         case 'privy':
-          base = 'Wallet sign-in was not accepted. This wallet may not be linked to a DeBro account yet.'
+          base = 'Wallet sign-in was not accepted. Use an eligible wallet and try again.'
           break
         default:
-          base = 'Wallet sign-in failed. Try again or use your linked email.'
+          base = 'Wallet sign-in failed. Try again.'
       }
     // Error codes are enum-like identifiers; never include raw messages,
     // addresses, tokens or signatures in the diagnostic.
@@ -173,7 +221,6 @@ function Login() {
         message: signed.message,
         signature: fromUint8Array(signed.signature),
         wallet: { walletClientType: 'unknown' },
-        disableSignup: true,
       })
     } catch (error) {
       const code = sanitizedCode(error)
@@ -184,98 +231,24 @@ function Login() {
       setBusy(false)
     }
   }
-  const { sendCode, loginWithCode } = useLoginWithEmail()
-  const [email, setEmail] = useState(''),
-    [code, setCode] = useState(''),
-    [sent, setSent] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(false)
-  async function submit() {
-    setBusy(true)
-    setError(false)
-    try {
-      if (sent) await loginWithCode({ email: email.trim(), code: code.trim(), disableSignup: true })
-      else {
-        await sendCode({ email: email.trim() })
-        setSent(true)
-      }
-    } catch {
-      setError(true)
-    } finally {
-      setBusy(false)
-    }
-  }
-  if (!emailMode)
-    return (
-      <View style={s.panel}>
-        <Button label="Connect Wallet" disabled={busy} onPress={walletLogin} />
-        <Button
-          label="Continue with Email"
-          disabled={busy}
-          onPress={() => {
-            setError(false)
-            setDiagnostic('')
-            setEmailMode(true)
-          }}
-        />
-        {busy && (
-          <Text style={s.sub}>
-            Waiting for your wallet…
-            {signer ? ` ${signer.slice(0, 6)}…${signer.slice(-5)}` : ''}
-          </Text>
-        )}
-        {!busy && !!signer && !error && (
-          <Text style={s.sub}>
-            Wallet {signer.slice(0, 6)}…{signer.slice(-5)}
-          </Text>
-        )}
-        {error && (
-          <Text accessibilityLiveRegion="polite" style={{ color: red }}>
-            {diagnostic || 'Wallet sign-in failed. Try again or use your linked email.'}
-          </Text>
-        )}
-      </View>
-    )
   return (
-    <View style={s.panel}>
-      <Text style={s.title}>Continue with Email</Text>
-      <TextInput
-        style={[s.field, { flex: 0 }]}
-        value={email}
-        editable={!busy && !sent}
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        autoCorrect={false}
-        keyboardType="email-address"
-        placeholder="Email address"
-      />
-      {sent && (
-        <TextInput
-          style={[s.field, { flex: 0 }]}
-          value={code}
-          editable={!busy}
-          onChangeText={setCode}
-          keyboardType="number-pad"
-          maxLength={6}
-          placeholder="Email code"
-        />
+    <View style={[s.panel, { width: '100%' }]}>
+      <Button label="Connect Wallet" disabled={busy} onPress={walletLogin} />
+      {busy && (
+        <Text style={[s.sub, { textAlign: 'center' }]}>
+          Waiting for your wallet…
+          {signer ? ` ${signer.slice(0, 6)}…${signer.slice(-5)}` : ''}
+        </Text>
       )}
-      {error && <Text style={{ color: red }}>Could not verify. Check your email and try again.</Text>}
-      <Button
-        label={sent ? 'Sign in' : 'Send code'}
-        disabled={busy || !(sent ? code : email).trim()}
-        onPress={submit}
-      />
-      {sent && (
-        <Button
-          label="Start over"
-          disabled={busy}
-          onPress={() => {
-            setSent(false)
-            setCode('')
-            setError(false)
-          }}
-        />
+      {!busy && !!signer && !error && (
+        <Text style={[s.sub, { textAlign: 'center' }]}>
+          Wallet {signer.slice(0, 6)}…{signer.slice(-5)}
+        </Text>
+      )}
+      {error && (
+        <Text accessibilityLiveRegion="polite" style={{ color: red, textAlign: 'center' }}>
+          {diagnostic || 'Wallet sign-in failed. Try again.'}
+        </Text>
       )}
     </View>
   )

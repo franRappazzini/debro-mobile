@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { getBase58Decoder, getTransactionDecoder } from '@solana/kit'
-import { decodeSignedTransaction, signVerified, signedPayloads, WalletNotice } from '../src/tradeSigning.ts'
+import { decodeSignedTransaction, signedTransactionBytes, signVerified, signedPayloads, WalletNotice } from '../src/tradeSigning.ts'
 
 const secret = randomBytes(32)
 const publicKey = ed25519.getPublicKey(secret)
@@ -20,6 +20,22 @@ test('MWA payload return shapes are validated, never trusted', () => {
   assert.deepEqual(signedPayloads(['a']), ['a'])
   for (const value of [undefined, null, {}, { signed_payloads: 'a' }, 1])
     assert.throws(() => signedPayloads(value), WalletNotice)
+})
+
+test('embedded provider results accept raw bytes and base64 strings only', () => {
+  assert.deepEqual(signedTransactionBytes({ signedTransaction: signed }), signed)
+  assert.deepEqual(signedTransactionBytes(signed), signed)
+  assert.deepEqual(signedTransactionBytes({ signedTransaction: base64(signed) }), signed)
+  assert.deepEqual(signedTransactionBytes(base64(signed)), signed)
+  for (const value of [
+    null,
+    undefined,
+    {},
+    { signedTransaction: 'not base64!' },
+    { signedTransaction: new Uint8Array(1233) },
+    { signedTransaction: 1 },
+  ])
+    assert.throws(() => signedTransactionBytes(value), WalletNotice)
 })
 
 test('signed transactions round-trip exactly and reject malformed bytes', () => {

@@ -335,7 +335,7 @@ function Ticket({ symbol, side, onClose }: Props) {
                 keyboardType="decimal-pad"
                 maxLength={29}
                 placeholder="0.00"
-                placeholderTextColor="#737581"
+                placeholderTextColor="#4A4C55"
                 style={s.amount}
                 value={amount}
                 onChangeText={(v) => {

@@ -27,9 +27,20 @@ test('positions reject another wallet and preserve exact strings', async () => {
     associatedWallets: [mint],
     positionsStatus: 'fresh',
     fetchedAt: 1,
-    positions: [{ asset: { mint }, decimals: 8, uiAmount: '10000000000.00000001' }],
+    positions: [
+      {
+        asset: { mint },
+        decimals: 8,
+        uiAmount: '10000000000.00000001',
+        rawAmount: '1000000000000000001',
+        multiplier: 1,
+      },
+    ],
   })
-  assert.equal((await positions(get, mint)).rows[0].amount, '10000000000.00000001')
+  const result = await positions(get, mint)
+  assert.equal(result.rows[0].amount, '10000000000.00000001')
+  assert.equal(result.rows[0].rawAtoms, '1000000000000000001')
+  assert.equal(result.rows[0].multiplier, 1)
   await assert.rejects(positions(get, list[1].mint))
 })
 test('P&L distinguishes zero from missing, rejects unknown mints', async () => {

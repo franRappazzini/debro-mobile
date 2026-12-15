@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { integrationOrigin, positions, PlatformError } from './platform'
 import { useRef, useState, useEffect, useLayoutEffect } from 'react'
-import { Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { getBase64Decoder, getBase64Encoder } from '@solana/kit'
 import { useSession } from './session'
-import { s, red } from './components'
+import { s, red, navy } from './components'
 import type { Asset } from './market'
 import { validAmount, type Side } from './tradeGuard'
-import { signManaged, signVerified, WalletNotice } from './tradeSigning'
+import { signManaged, signVerified, signedTransactionBytes, WalletNotice } from './tradeSigning'
 import { bindReview, estimate } from './managed'
+import { percentOfAmount, percentOfScaledQuantity } from './orderAmounts'
 import { Wallet } from './wallet'
 
 class TradeNotice extends Error {}
@@ -21,12 +22,18 @@ function describe(error: unknown, action: string) {
     if (error.status === 401) return 'Session expired. Sign in again.'
     if (error.status === 429) return 'Too many attempts. Wait a minute and try again.'
     if (error.detail) return error.detail
-    if (error.code === 'order_unavailable' && error.reason)
-      return 'Order unavailable (' + error.reason + '). Review again for a current order.'
-    if (error.code === 'review_unavailable')
-      return error.diagnostic
-        ? 'Review unavailable (' + error.diagnostic + '). Check funds, amount and service availability.'
+    if (error.code === 'order_unavailable' && (error.reason || error.diagnostic))
+      return (
+        'Order unavailable (' +
+        (error.reason || error.diagnostic) +
+        '). Review again for a current order.'
+      )
+    if (error.code === 'review_unavailable') {
+      const why = error.diagnostic || error.reason
+      return why
+        ? 'Review unavailable (' + why + '). Check funds, amount and service availability.'
         : 'Review unavailable. Check funds, amount and service availability.'
+    }
     return 'DeBro returned ' + (error.code || 'an error') + ' (' + error.status + '). Try again shortly.'
   }
   if (error instanceof TypeError) return 'No connection to DeBro. Check your network and try again.'
@@ -81,8 +88,22 @@ export default function ManagedTrade({
     staleTime: 30000,
     queryFn: async ({ signal }) => positions(await client(signal), wallet),
   })
-  const available =
-    balances.data && !balances.isError && now - balances.data.at < 60000 ? balances.data.availableUsdc : null
+  const fresh = !!balances.data && !balances.isError && now - balances.data.at < 60000
+  const available = fresh ? balances.data!.availableUsdc : null
+  const position = fresh
+    ? balances.data!.rows.find(
+        (row) => row.symbol === asset.symbol && (row.expires === undefined || row.expires > now),
+      )
+    : undefined
+  const sellAvailable = position?.amount ?? null
+  const spendable = side === 'buy' ? available : sellAvailable
+  const spendableUnit = side === 'buy' ? 'USDC' : asset.symbol
+  function percentAmount(percent: number) {
+    if (side === 'buy') return available ? percentOfAmount(available, 6, percent) : ''
+    return position?.rawAtoms && position.multiplier !== null
+      ? percentOfScaledQuantity(position.rawAtoms, position.multiplier, 8, percent)
+      : ''
+  }
   const signer = embedded?.find((w) => w.address === wallet)
   const external = () => mwa.chain === 'solana:mainnet' && mwa.store.$selectedAccount.get()?.address === wallet
   async function run(action: 'estimate' | 'review' | 'sign' | 'status' | 'dismiss') {
@@ -92,6 +113,7 @@ export default function ManagedTrade({
     flight.current = ctl
     setBusy(true)
     tell('')
+    let submissionStarted = false
     try {
       setQuote(undefined)
       if (action === 'estimate') {
@@ -166,19 +188,25 @@ export default function ManagedTrade({
           const r = await signVerified(getBase64Decoder().decode(bytes), wallet, mwa.signTransactions)
           return new Uint8Array(getBase64Encoder().encode(r.signedTransaction))
         }
-        const provider = await signer!.getProvider()
+        let result
+        try {
+          const provider = await signer!.getProvider()
+          ensure()
+          result = await provider.request({ method: 'signTransaction', params: { transaction: bytes } })
+        } catch (error) {
+          if (error instanceof TradeNotice || error instanceof WalletNotice) throw error
+          throw new WalletNotice('Embedded wallet cancelled or unavailable. Nothing was submitted.')
+        }
         ensure()
-        const result = await provider.request({ method: 'signTransaction', params: { transaction: bytes } })
-        // The embedded provider returns a base64 signed transaction; this
-        // boundary verifies raw bytes and returns raw bytes.
-        if (typeof result?.signedTransaction !== 'string') throw new TradeNotice('Embedded wallet returned no signed transaction.')
-        return new Uint8Array(getBase64Encoder().encode(result.signedTransaction))
+        return signedTransactionBytes(result)
       })
       ensure()
+      submissionStarted = true
       const response = await op('submit', { operationId, commitment, signedTransaction })
       if (response.operationId !== operationId) throw new TradeNotice('Submission reference changed. Check order status.')
       result(response)
     } catch (error) {
+      if (action === 'sign' && !submissionStarted) canDismiss(true)
       tell(describe(error, action))
     } finally {
       flight.current = null
@@ -194,7 +222,11 @@ export default function ManagedTrade({
       <Text>
         {wallet.slice(0, 6)}…{wallet.slice(-5)}
       </Text>
-      {side === 'buy' && available !== null && <Text style={s.sub}>Available {available} USDC</Text>}
+      <Text style={s.sub}>
+        {spendable !== null
+          ? `Available ${spendable} ${spendableUnit}`
+          : `Fresh ${spendableUnit} balance unavailable`}
+      </Text>
       {pending ? (
         <>
           <Text selectable>{pending}</Text>
@@ -241,6 +273,7 @@ export default function ManagedTrade({
             style={[s.field, { flex: 0 }]}
             editable={!busy}
             placeholder="0.00"
+            placeholderTextColor="#4A4C55"
             keyboardType="decimal-pad"
             value={amount}
             onChangeText={(v) => {
@@ -249,6 +282,29 @@ export default function ManagedTrade({
               attempt.current = ''
             }}
           />
+          <View style={local.shortcuts}>
+            {[25, 50, 75, 100].map((percent) => {
+              const next = percentAmount(percent)
+              const enabled = !busy && !!next && validAmount(next, input)
+              return (
+                <Pressable
+                  key={percent}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${percent}% of available ${spendableUnit}`}
+                  disabled={!enabled}
+                  onPress={() => {
+                    if (!enabled) return
+                    setQuote(undefined)
+                    edit(next)
+                    attempt.current = ''
+                  }}
+                  style={[local.shortcut, { opacity: enabled ? 1 : 0.45 }]}
+                >
+                  <Text style={local.shortcutText}>{percent}%</Text>
+                </Pressable>
+              )
+            })}
+          </View>
           {!integrationOrigin && (
             <Action
               busy={busy}
@@ -290,6 +346,21 @@ export default function ManagedTrade({
     </ScrollView>
   )
 }
+const local = StyleSheet.create({
+  shortcuts: { flexDirection: 'row', gap: 8 },
+  shortcut: {
+    flex: 1,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D7D9E0',
+    backgroundColor: '#fff',
+  },
+  shortcutText: { color: navy, fontWeight: '700', fontSize: 14 },
+})
+
 const Action = ({
   label,
   press,

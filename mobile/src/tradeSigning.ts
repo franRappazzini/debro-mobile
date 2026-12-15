@@ -26,6 +26,20 @@ export function signedPayloads(result: unknown): unknown[] {
   throw new WalletNotice('Wallet returned no signed payload. No submission made.')
 }
 
+export function signedTransactionBytes(value: unknown) {
+  const raw =
+    value && typeof value === 'object' && 'signedTransaction' in value
+      ? (value as { signedTransaction?: unknown }).signedTransaction
+      : value
+  if (raw instanceof Uint8Array) {
+    if (raw.length <= 1232) return raw
+  } else if (typeof raw === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(raw)) {
+    const bytes = getBase64Encoder().encode(raw)
+    if (bytes.length <= 1232 && getBase64Decoder().decode(bytes) === raw) return new Uint8Array(bytes)
+  }
+  throw new WalletNotice('Wallet returned no signed transaction. Nothing was submitted.')
+}
+
 function alreadyDecoded(value: object) {
   const tx = value as { messageBytes?: unknown; signatures?: unknown }
   return (
