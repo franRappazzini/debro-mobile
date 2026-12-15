@@ -138,3 +138,24 @@ Mobile: `npx tsc --noEmit`, `npx expo lint` and `npm test` passed with 33 tests 
    Then re-pin the printed Preview host in `mobile/src/platform.ts` and `mobile/.env.local`, rebuild with `source .local/env && ./scripts/release.sh`, and repeat steps 1-3. To disable:
    `npx vercel env update DEBRO_MAINNET_TRADING_ENABLED --environment preview --value false -y && npx vercel deploy --yes`.
 5. Funded acceptance remains owner-only: a dedicated funded wallet, one minimum buy and sell per signing path, comparing wallet, debit, minimum proceeds, fee, expiry and slippage before approving each request, then server/explorer reconciliation, updated balances and one history entry per trade. Exercise cancellation and account mismatch. If a result is uncertain, use Check status instead of resending.
+
+## 1.6.0 release (resumed after interrupted run)
+
+CommandCode ran out of credits after editing code but before testing, building and pushing. This run resumed from those uncommitted changes without restarting implementation. Source commit `dd8a729` on `main`.
+
+Changes consolidated: `~/debro/debro-mobile` was clean on `main` (nothing to merge); all uncommitted work was in `~/orca/workspaces/debro-mobile/catfish` on `franRappazzini/finish-debro-mobile-1` and is now committed: wallet-only login with incompatible embedded session reset, centered login layout, available sell balance, 25/50/75/100 amount shortcuts with exact bigint arithmetic (`mobile/src/orderAmounts.ts`), verified embedded/MWA signing boundaries, larger Android adaptive icon. Version `1.6.0` in `app.json` and `package.json`, `versionCode 10`, APK name `DeBro-1.6.0-arm64.apk`.
+
+Fixes made during resume: `signedTransactionBytes` now enforces the 1232-byte Solana limit for raw `Uint8Array` input as well as base64 (test `embedded provider results accept raw bytes and base64 strings only` caught it); the `orderAmounts` test expectation for `1` raw atom x 1.5 x 100% was corrected from `''` to `0.00000001`, because the floored result is exact, never overspends, and matches every other floor assertion in that test; `LoginGate` was restructured so no `setState` is called synchronously in an effect (expo lint `react-hooks/set-state-in-effect`), retry resets the attempt ref.
+
+Integration origin: `https://debro-mobile-integration-m98l6olji.vercel.app` is pinned in `mobile/src/platform.ts` and in ignored `mobile/.env.local`. Public checks: `/` returns 200, `/api/assets/market-data`, `/api/auth/session` and `/api/portfolio` return JSON 401, `/api/trading/canary-operation` returns 400 `invalid_request` for an empty unauthenticated POST (endpoint present, not 404).
+
+Checks: `npx tsc --noEmit` pass, `npx expo lint` pass, `npm test` 37/37 pass. `npm ci` installed the locked dependencies in this workspace. Prettier baseline is already dirty across untouched files; `format:check` is not part of `scripts/release.sh` and the repo was not reformatted.
+
+Build: `source .local/env && ./scripts/release.sh` -> Gradle BUILD SUCCESSFUL in 3m 57s, APK Signature Scheme v2 and v3 verified. Artifact `artifacts/DeBro-1.6.0-arm64.apk`, SHA-256 `da7b0caa6a1114653a392b024f273208f682db6920bb235f33256e829acfb339`. `dumpsys package` reports `versionName=1.6.0 versionCode=10`. The environment reused the existing SDK (`ANDROID_HOME` in `.local/env`) and the existing signing identity in `.local/signing` (ignored, never committed).
+
+Runtime on emulator-5554 with the signed APK: install success, cold start without fatal or React Native error. Login screen is wallet-only (only `Connect Wallet`, no email form) and centered. MWA authorization showed DeBro identity verified on mainnet-beta; Fake Wallet signed the 380-byte SIWS message (444-byte signed payload) and a Privy session was created. Markets rendered live CoinGecko data, QQQx detail rendered the 7D chart. Buy sheet showed the external wallet, `Available 0 USDC`, amount input and 25/50/75/100 shortcuts; Review order reached the backend and surfaced `Review unavailable. Check funds, amount and service availability.` without crashing. Sell sheet showed `Fresh AAPLx balance unavailable`, `Pay in AAPLx` and the shortcuts. Portfolio opened without the 1.5.2 crash showing `$0.00`, 0 USDC, 0 SOL, `Available USDC · 0` and `No positions reported.`. Observed but not a release blocker: asset detail shows `Detailed history unavailable · Tap to retry` on the integration host.
+
+Remaining Owner acceptance:
+1. Funded wallet: complete one minimum buy and one sell (Review -> wallet approve -> submit), comparing wallet, debit, minimum proceeds, fee, expiry and slippage, then reconcile server balances and history. No real-money transaction was submitted in this run.
+2. Owner-managed Vercel variables and trading flag are unchanged; mainnet trading still requires explicit approval.
+3. Confirm `Detailed history` on the integration host once its data source is configured, if that view is in scope.
