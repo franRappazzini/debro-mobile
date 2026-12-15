@@ -1,5 +1,5 @@
 export type ResearchMode = 'annual' | 'quarterly' | 'ttm'
-export type ResearchPointStatus = 'reported' | 'derived' | 'missing' | 'conflicted' | 'noncomparable'
+export type ResearchPointStatus = 'reported' | 'derived' | 'missing' | 'conflicted' | 'noncomparable' | 'not_meaningful'
 export type ResearchPeriod = {
   kind: string
   end: string
@@ -38,9 +38,9 @@ export type Research = {
 }
 
 const statuses = new Set(['available', 'stale', 'pending', 'unsupported', 'unavailable', 'ambiguous'])
-const pointStatuses = new Set(['reported', 'derived', 'missing', 'conflicted', 'noncomparable'])
+const pointStatuses = new Set(['reported', 'derived', 'missing', 'conflicted', 'noncomparable', 'not_meaningful'])
 const modes = ['annual', 'quarterly', 'ttm'] as const
-const metricKey = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/
+const metricKey = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/
 const dateText = /^\d{4}-\d{2}-\d{2}$/
 const formText = /^(?:10-K|10-Q|20-F|40-F|6-K|8-K|DEF 14A)(?:\/A)?$/
 
@@ -99,7 +99,8 @@ function parseNodes(value: unknown): ResearchPoint[] | null {
       pointValue === null &&
       pointStatus !== 'missing' &&
       pointStatus !== 'conflicted' &&
-      pointStatus !== 'noncomparable'
+      pointStatus !== 'noncomparable' &&
+      pointStatus !== 'not_meaningful'
     )
       return null
     nodes.push({ id, period, value: pointValue, status: pointStatus, unit })

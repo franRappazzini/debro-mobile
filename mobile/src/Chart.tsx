@@ -12,7 +12,7 @@ export default function Chart({ symbol, preview }: { symbol: string; preview?: n
   const session = useSession()
   const [range, setRange] = useState(7)
   const asset = catalog.find((item) => item.symbol === symbol)
-  const native = !!session && !!integrationOrigin && !!asset
+  const native = !!session?.ready && !!integrationOrigin && !!asset
   const enabled = native || supported(symbol)
   const q = useQuery({
     queryKey: native

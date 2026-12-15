@@ -40,8 +40,9 @@ const response = () => ({
           kind: 'quarter',
           quarter: 3,
         }),
+        node('average-assets', '2024-09-28', null, 'not_meaningful', 'USD'),
       ],
-      annual: { revenue: [0, 1], netIncome: [2], dilutedEps: [3] },
+      annual: { revenue: [0, 1], netIncome: [2], dilutedEps: [3], 'average-assets': [5] },
       quarterly: { revenue: [4] },
       ttm: {},
     },
@@ -67,6 +68,8 @@ test('research parser preserves verified SEC metrics, modes and archives', () =>
   assert.equal(research.cik, '0000320193')
   assert.equal(research.asOf, '2025-09-27')
   assert.deepEqual(research.availableModes, ['annual', 'quarterly'])
+  assert.equal(research.modes?.annual['average-assets']?.[0]?.status, 'not_meaningful')
+  assert.equal(formatResearchValue(research.modes?.annual['average-assets']?.[0]), 'Not reported')
   assert.equal(research.filings.length, 1)
   assert.equal(
     research.filings[0].url,

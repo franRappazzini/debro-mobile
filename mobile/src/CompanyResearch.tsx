@@ -182,7 +182,7 @@ export default function CompanyResearch({ asset }: { asset: Asset }) {
   const session = useSession()
   const [mode, setMode] = useState<ResearchMode>('annual')
   const assetId = asset.symbol.toLowerCase()
-  const enabled = asset.kind === 'stock' && !!session && !!integrationOrigin
+  const enabled = asset.kind === 'stock' && !!session?.ready && !!integrationOrigin
   const q = useQuery({
     queryKey: ['research', session?.id, session?.scope, assetId],
     enabled,
@@ -209,6 +209,8 @@ export default function CompanyResearch({ asset }: { asset: Asset }) {
       </View>
       {!integrationOrigin ? (
         <Text style={s.sub}>Company Research requires the verified integration deployment.</Text>
+      ) : !session.ready ? (
+        <Text style={s.sub}>Company Research is available once your session is verified.</Text>
       ) : q.isPending ? (
         <View style={s.row}>
           <ActivityIndicator color={navy} />
