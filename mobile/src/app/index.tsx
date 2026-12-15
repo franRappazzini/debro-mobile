@@ -1,4 +1,6 @@
-import { Account, configured, Reference } from '../Account'
+import { useSession } from '../session'
+import ManagedTrade from '../ManagedTrade'
+import { Account, configured, SharedPortfolio } from '../Account'
 import { useEffect, useState } from 'react'
 import {
   View,
@@ -36,6 +38,10 @@ export default function Index() {
   const [symbol, select] = useState('')
   const [side, trade] = useState<'buy' | 'sell' | null>(null)
   const { account } = useMobileWallet()
+  const session = useSession()
+  const native = !!session
+  const key = session ? [session.scope, session.wallet, symbol, side].join('/') : (account?.address ?? 'guest')
+
   const q = useQuery({
     queryKey: ['markets'],
     queryFn: markets,
@@ -44,7 +50,10 @@ export default function Index() {
     refetchInterval: 60000,
     staleTime: 30000,
   })
-  const assets = q.data ?? fallback
+  const guest = q.data ?? fallback
+  const assets = session?.markets?.map((a, i) => (a.price === null ? guest[i] : a)) ?? guest
+  const available = (sym: string) => supported(sym) || !!assets.find((a) => a.symbol === sym)?.price
+
   const asset = assets.find((a) => a.symbol === symbol)
   const liked = favorites.includes(symbol)
   function toggle() {
@@ -76,10 +85,18 @@ export default function Index() {
   const [limit, setLimit] = useState(20)
   const rows = assets.filter(
     (a) =>
-      (filter === 0 ? supported(a.symbol) : filter === 1 || favorites.includes(a.symbol)) &&
+      (filter === 0 ? available(a.symbol) : filter === 1 || favorites.includes(a.symbol)) &&
       (a.name + ' ' + a.symbol).toLowerCase().includes(search.trim().toLowerCase()),
   )
-  const refresh = <RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />
+  const refresh = (
+    <RefreshControl
+      refreshing={q.isRefetching}
+      onRefresh={() => {
+        session?.refresh()
+        void q.refetch()
+      }}
+    />
+  )
   const error = q.isError ? (
     <Pressable onPress={() => q.refetch()} style={s.panel}>
       <Text style={{ color: red }}>
@@ -124,12 +141,8 @@ export default function Index() {
         </Text>
       )}
       {error}
-      {supported(symbol) ? (
-        <Chart symbol={symbol} />
-      ) : (
-        <Text style={s.sub}>Guest charts and trading are unavailable for this asset.</Text>
-      )}
-      {configured && <Reference symbol={symbol} />}
+      {supported(symbol) ? <Chart symbol={symbol} /> : <Text style={s.sub}>No guest chart for this asset.</Text>}
+
       <Source />
       <View style={s.panel}>
         <Text style={s.title}>Verified mint</Text>
@@ -138,7 +151,7 @@ export default function Index() {
         </Text>
         <Text style={s.sub}>Token-2022 · 8 decimals · Scaled amounts</Text>
       </View>
-      {supported(symbol) && !account && <Wallet />}
+      {!session && supported(symbol) && !account && <Wallet />}
       <Text style={s.sub}>
         Tokenized exposure carries issuer and liquidity risk. Check your eligibility before trading. Route prices may
         differ from the chart.
@@ -202,6 +215,7 @@ export default function Index() {
         </View>
       </View>
       {error}
+      {session?.failed && <Text style={s.sub}>DeBro prices unavailable · Showing last known or guest prices</Text>}
       {q.isLoading && <ActivityIndicator color={navy} />}
       <View style={[s.panel, { paddingVertical: 2, gap: 0 }]}>
         {rows.slice(0, limit).map((a, i) => (
@@ -225,8 +239,8 @@ export default function Index() {
               </Text>
             </View>
             <View style={{ gap: 3, alignItems: 'flex-end' }}>
-              <Text style={[s.title, s.numbers]}>{supported(a.symbol) ? usd(a.price) : 'Catalog'}</Text>
-              {!supported(a.symbol) ? (
+              <Text style={[s.title, s.numbers]}>{available(a.symbol) ? usd(a.price) : 'Catalog'}</Text>
+              {!available(a.symbol) ? (
                 <Text style={s.sub}>View mint</Text>
               ) : a.price !== null && stale(a) ? (
                 <Text style={{ color: red }}>Stale</Text>
@@ -256,14 +270,16 @@ export default function Index() {
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={s.h1}>Settings</Text>
       {configured && <Account />}
-      <View style={s.panel}>
-        <Text style={s.title}>Wallet</Text>
-        <Text style={s.sub}>Solana mainnet · Mobile Wallet Adapter</Text>
-        <Wallet />
-        <Text style={s.sub}>
-          Disconnect to change wallets. Authorization lasts for this session. Your wallet keeps your keys.
-        </Text>
-      </View>
+      {(!session || session.kind === 'external') && (
+        <View style={s.panel}>
+          <Text style={s.title}>External signer</Text>
+          <Text style={s.sub}>Solana mainnet · Mobile Wallet Adapter</Text>
+          <Wallet />
+          <Text style={s.sub}>
+            Disconnect to change wallets. Authorization lasts for this session. Your wallet keeps your keys.
+          </Text>
+        </View>
+      )}
       <View style={s.panel}>
         <Text style={s.title}>Data and privacy</Text>
         <Text style={s.sub}>
@@ -271,7 +287,7 @@ export default function Index() {
           address to its API for balances and order checks. Your watchlist stays here. Public prices and charts are
           cached on this device.
         </Text>
-        <Text style={s.sub}>DeBro 1.1 · Jupiter swaps · CoinGecko markets</Text>
+        <Text style={s.sub}>DeBro 1.2 · Jupiter swaps · CoinGecko markets</Text>
         <Source />
       </View>
     </ScrollView>
@@ -280,11 +296,15 @@ export default function Index() {
     <SafeAreaView style={[s.page, { paddingTop: 8 }]}>
       {asset ? (
         side ? (
-          <Trade key={account?.address ?? 'guest'} symbol={symbol} side={side} onClose={() => trade(null)} />
+          native ? (
+            <ManagedTrade key={key} asset={asset} side={side} close={() => trade(null)} />
+          ) : (
+            <Trade key={key} symbol={symbol} side={side} onClose={() => trade(null)} />
+          )
         ) : (
           <>
             {detail}
-            {supported(symbol) && (
+            {(native || supported(symbol)) && (!session || !!session.wallet) && (
               <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
                 {(['buy', 'sell'] as const).map((t) => (
                   <Pressable
@@ -303,7 +323,17 @@ export default function Index() {
         )
       ) : (
         <>
-          {tab === 0 ? list : tab === 1 ? <Portfolio assets={assets} open={open} /> : settings}
+          {tab === 0 ? (
+            list
+          ) : tab === 1 ? (
+            session ? (
+              <SharedPortfolio key={key} open={open} />
+            ) : (
+              <Portfolio assets={assets} open={open} />
+            )
+          ) : (
+            settings
+          )}
           <View style={[s.row, { backgroundColor: 'white', paddingVertical: 9 }]}>
             {tabs.map((name, i) => (
               <Pressable

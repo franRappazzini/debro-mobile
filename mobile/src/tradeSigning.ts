@@ -64,3 +64,48 @@ export async function signVerified(
     throw new WalletNotice('Wallet changed the transaction or returned an invalid signature.')
   return { signedTransaction: getBase64Decoder().decode(wire), signature: getBase58Decoder().decode(signature) }
 }
+
+// Embedded providers may co-sign a sponsored packet. Only our slot may change.
+export async function signManaged(
+  packet: {
+    transaction: string
+    messageCommitment: string
+    expected: { signers: string[]; feePayer: string; recentBlockhash: string }
+  },
+  wallet: string,
+  sign: (wire: Uint8Array) => Promise<Uint8Array>,
+) {
+  const raw = new Uint8Array(getBase64Encoder().encode(packet.transaction))
+  const count = raw[0],
+    start = 1 + count * 64
+  if (raw.length > 1232 || count < 1 || count > 8 || raw[start] !== 128 || raw[start + 1] !== count) throw Error()
+  const tx = getTransactionDecoder().decode(raw)
+  const keys = Object.keys(tx.signatures)
+  const slot = keys.indexOf(wallet)
+  const offset = 1 + slot * 64
+  if (
+    slot < 0 ||
+    keys.length !== count ||
+    keys[0] !== packet.expected.feePayer ||
+    JSON.stringify(keys) !== JSON.stringify(packet.expected.signers) ||
+    raw.slice(offset, offset + 64).some(Boolean) ||
+    getBase64Decoder().decode(getTransactionEncoder().encode(tx)) !== packet.transaction
+  )
+    throw Error()
+  const message = raw.slice(start)
+  const digest = await crypto.subtle.digest('SHA-256', message)
+  if (Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('') !== packet.messageCommitment)
+    throw Error()
+  const signed = await sign(raw.slice())
+  if (
+    signed.length !== raw.length ||
+    signed.some((b, i) => (i < offset || i >= offset + 64) && b !== raw[i]) ||
+    !ed25519.verify(
+      signed.slice(offset, offset + 64),
+      message,
+      new Uint8Array(getAddressEncoder().encode(address(wallet))),
+    )
+  )
+    throw Error()
+  return getBase64Decoder().decode(signed)
+}

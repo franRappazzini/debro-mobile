@@ -1,17 +1,35 @@
 import catalog from './catalog.json' with { type: 'json' }
 
-type Get = (path: string) => Promise<any>
-export function platform(token: string, signal: AbortSignal): Get {
+const production = 'https://app.debro.finance'
+const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
+export const integrationOrigin =
+  target &&
+  (target === 'https://debro-mobile-integration-2sy9mnylj.vercel.app' ||
+    /^https:\/\/debro-mobile-integration-[a-z0-9-]+-franrappazzini98outlookcoms-projects\.vercel\.app$/.test(target))
+    ? target
+    : null
+export type Get = (path: string, body?: object) => Promise<any>
+export function platform(token: string, signal: AbortSignal, scope = '', integration = false): Get {
   if (!token || /\s/.test(token)) throw Error('Missing session')
-  return async (path) => {
-    const response = await fetch('https://app.debro.finance/api/' + path, {
+  return async (path, body) => {
+    const origin = integration ? integrationOrigin : production
+    if (!origin || (body && !integration)) throw Error('Integration unavailable')
+    const response = await fetch(origin + '/api/' + path, {
       signal,
-      headers: { Authorization: 'Bearer ' + token },
+      method: body ? 'POST' : 'GET',
+      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        ...(scope ? { 'X-DeBro-Session-Scope': scope } : {}),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
       credentials: 'omit',
       redirect: 'error',
     })
     if (!response.ok) throw Error('Platform unavailable')
-    return response.json()
+    const data = await response.json()
+    if (path === 'auth/session') return { ...data, scope: response.headers.get('x-debro-session-scope') }
+    return data
   }
 }
 export async function association(get: Get, id: string, now = Date.now) {
@@ -27,7 +45,13 @@ export async function association(get: Get, id: string, now = Date.now) {
     session.expiresAt * 1000 <= now()
   )
     throw Error('Invalid association')
-  return { wallets: wallets as string[], expires: session.expiresAt * 1000 }
+  if (session.scope && result.sessionScope !== session.scope) throw Error('Session changed')
+  return {
+    wallets: wallets as string[],
+    expires: session.expiresAt * 1000,
+    scope: String(result.sessionScope ?? ''),
+    kinds: result.walletKinds as Record<string, string> | undefined,
+  }
 }
 const decimal = (value: unknown) =>
   typeof value === 'string' && value.length <= 80 && /^-?\d+(\.\d+)?$/.test(value) ? value : null
@@ -44,6 +68,8 @@ export async function positions(get: Get, wallet: string) {
     throw Error('Unavailable holdings')
   return {
     at: data.fetchedAt,
+    usdc: data.fundsStatus === 'fresh' ? units(data.usdcTotalAtoms, 6) : null,
+    sol: data.fundsStatus === 'fresh' ? units(data.solLamports, 9) : null,
     rows: data.positions.map(
       (p: { asset: { mint: string }; uiAmount: string; decimals: number; quantityValidUntil?: number }) => {
         const asset = catalog.find((a) => a.mint === p.asset.mint)
@@ -114,4 +140,76 @@ export async function indicative(get: Get, symbol: string) {
     change: decimal(row.change24hPercent),
     volume: decimal(row.volume24hUsd),
   }
+}
+
+export function units(raw: unknown, places: number) {
+  if (typeof raw !== 'string' || !/^\d{1,20}$/.test(raw)) return null
+  const digits = raw.padStart(places + 1, '0')
+  return (digits.slice(0, -places) + '.' + digits.slice(-places)).replace(/\.?0+$/, '')
+}
+export async function historyPage(get: Get, wallet: string, before = '') {
+  const result = await get(
+    'trading/investment-history?wallet=' +
+      encodeURIComponent(wallet) +
+      (before ? '&before=' + encodeURIComponent(before) : ''),
+  )
+  if (result.network !== 'mainnet' || !Array.isArray(result.trades) || result.trades.length > 15)
+    throw Error('History unavailable')
+  return {
+    next: typeof result.nextCursor === 'string' ? result.nextCursor : null,
+    rows: result.trades.map(
+      (row: {
+        id: string
+        asset: { mint: string }
+        side: string
+        quantity: string | null
+        blockTimeMs: number | null
+        investment: { usdc: string | null }
+      }) => {
+        const asset = catalog.find((a) => a.mint === row.asset.mint)
+        if (!asset || !['buy', 'sell'].includes(row.side) || typeof row.id !== 'string') throw Error('Unknown trade')
+        return {
+          id: row.id,
+          symbol: asset.symbol,
+          side: row.side,
+          quantity: decimal(row.quantity),
+          cash: decimal(row.investment.usdc),
+          at: row.blockTimeMs,
+        }
+      },
+    ) as {
+      id: string
+      symbol: string
+      side: string
+      quantity: string | null
+      cash: string | null
+      at: number | null
+    }[],
+  }
+}
+export async function marketRows(get: Get) {
+  const { assets } = await get('assets/market-data')
+  if (!Array.isArray(assets) || !assets.length || assets.length > 500) throw Error('Invalid market feed')
+  return assets.flatMap((row) => {
+    const a = catalog.find((a) => a.mint === row.mint)
+    if (
+      !a ||
+      row.assetId !== a.symbol.toLowerCase() ||
+      row.network !== 'solana-mainnet' ||
+      row.priceScope !== 'individual_xstock' ||
+      row.priceFreshness !== 'fresh' ||
+      !decimal(row.indicativePriceUsd)
+    )
+      return []
+    return [
+      {
+        symbol: a.symbol,
+        mint: a.mint,
+        price: Number(row.indicativePriceUsd),
+        image: row.imageUrl,
+        updatedAt: row.priceRetrievedAt,
+        change: decimal(row.change24hPercent) ? Number(row.change24hPercent) : null,
+      },
+    ]
+  })
 }
