@@ -1,7 +1,7 @@
 import { useSession } from '../session'
 import ManagedTrade from '../ManagedTrade'
 import BottomSheet from '../BottomSheet'
-import Research from '../Research'
+import CompanyResearch from '../CompanyResearch'
 import { Account, configured, SharedPortfolio } from '../Account'
 import { useEffect, useState } from 'react'
 import {
@@ -151,7 +151,7 @@ export default function Index() {
       )}
 
       <Source />
-      <Research asset={asset} />
+      <CompanyResearch asset={asset} />
       <View style={s.panel}>
         <Text style={s.title}>Verified mint</Text>
         <Text selectable style={s.sub}>
@@ -322,21 +322,19 @@ export default function Index() {
         ) : (
           <>
             {detail}
-            {(!session || !!session.wallet) && (
-              <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
-                {(['buy', 'sell'] as const).map((t) => (
-                  <Pressable
-                    key={t}
-                    style={[s.action, { flex: 1, backgroundColor: t === 'buy' ? green : red }]}
-                    onPress={() => trade(t)}
-                  >
-                    <Text style={s.label}>
-                      {t === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
+            <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
+              {(['buy', 'sell'] as const).map((t) => (
+                <Pressable
+                  key={t}
+                  style={[s.action, { flex: 1, backgroundColor: t === 'buy' ? green : red }]}
+                  onPress={() => trade(t)}
+                >
+                  <Text style={s.label}>
+                    {t === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </>
         )
       ) : (

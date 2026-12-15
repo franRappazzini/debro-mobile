@@ -30,14 +30,16 @@ export default function BottomSheet({ label, close, children }: Props) {
   const translateY = useSharedValue(sheetHeight)
 
   useEffect(() => {
-    if (reduceMotion) translateY.value = 0
-    else translateY.value = withSpring(0, { damping: 26, stiffness: 240, mass: 0.85 })
+    if (reduceMotion) translateY.set(0)
+    else translateY.set(withSpring(0, { damping: 26, stiffness: 240, mass: 0.85 }))
   }, [reduceMotion, translateY])
 
   const dismiss = useCallback(() => {
-    translateY.value = withTiming(sheetHeight, { duration: 170 }, (finished) => {
-      if (finished) runOnJS(close)()
-    })
+    translateY.set(
+      withTiming(sheetHeight, { duration: 170 }, (finished) => {
+        if (finished) runOnJS(close)()
+      }),
+    )
   }, [close, sheetHeight, translateY])
 
   const pan = usePanGesture({
@@ -45,17 +47,19 @@ export default function BottomSheet({ label, close, children }: Props) {
     failOffsetX: [-24, 24],
     onUpdate: (event) => {
       'worklet'
-      translateY.value = Math.max(0, event.translationY)
+      translateY.set(Math.max(0, event.translationY))
     },
     onDeactivate: (event) => {
       'worklet'
       const threshold = Math.min(150, sheetHeight * 0.22)
       if (event.translationY > threshold || event.velocityY > 900) {
-        translateY.value = withTiming(sheetHeight, { duration: 170 }, (finished) => {
-          if (finished) runOnJS(close)()
-        })
+        translateY.set(
+          withTiming(sheetHeight, { duration: 170 }, (finished) => {
+            if (finished) runOnJS(close)()
+          }),
+        )
       } else {
-        translateY.value = withSpring(0, { damping: 26, stiffness: 240, mass: 0.85 })
+        translateY.set(withSpring(0, { damping: 26, stiffness: 240, mass: 0.85 }))
       }
     },
   })
@@ -99,7 +103,11 @@ export default function BottomSheet({ label, close, children }: Props) {
 
 const styles = StyleSheet.create({
   container: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
     justifyContent: 'flex-end',
   },
   backdrop: {

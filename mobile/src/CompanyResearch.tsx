@@ -178,7 +178,7 @@ function IncomeRows({ research, mode }: { research: ResearchData; mode: Research
   )
 }
 
-export default function Research({ asset }: { asset: Asset }) {
+export default function CompanyResearch({ asset }: { asset: Asset }) {
   const session = useSession()
   const [mode, setMode] = useState<ResearchMode>('annual')
   const assetId = asset.symbol.toLowerCase()
