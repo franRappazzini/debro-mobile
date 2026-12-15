@@ -5,7 +5,7 @@ root=$PWD
 : "${ANDROID_HOME:?Set ANDROID_HOME to your SDK}"
 export NODE_ENV=production CI=1
 tools="$ANDROID_HOME/build-tools/37.0.0"
-apk="$root/artifacts/DeBro-1.5.1-arm64.apk"
+apk="$root/artifacts/DeBro-1.5.2-arm64.apk"
 gradle_flags=()
 mode=release
 case "${1:-}" in
@@ -13,8 +13,12 @@ case "${1:-}" in
     mode=test
     apk="$root/.local/DeBro-sign-only-test.apk"
     gradle_flags=(-I ../tests/devnet.gradle) ;;
+  --fixtures)
+    mode=fixtures
+    apk="$root/.local/DeBro-fixtures.apk"
+    gradle_flags=(-I ../tests/fixtures.gradle) ;;
   ""|--sign-only) ;;
-  *) echo "Usage: scripts/release.sh [--sign-only|--devnet-test]" >&2; exit 2 ;;
+  *) echo "Usage: scripts/release.sh [--sign-only|--devnet-test|--fixtures]" >&2; exit 2 ;;
 esac
 if [[ "${1:-}" != "--sign-only" ]]; then
   (cd mobile && npx expo prebuild -p android --no-install && cd android &&

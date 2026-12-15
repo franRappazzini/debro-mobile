@@ -22,6 +22,7 @@ type Session = {
   embedded?: ReturnType<typeof useEmbeddedSolanaWallet>['wallets']
 }
 const Context = createContext<Session | null>(null)
+export const SessionContext = Context
 export const useSession = () => useContext(Context)
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { user, isReady } = usePrivy()

@@ -1,20 +1,35 @@
 import { compatibleMarketValuation } from './valuation'
 import { PrivyProvider, usePrivy, useLoginWithEmail, useLoginWithSiws } from '@privy-io/expo'
 import { useMobileWallet, fromUint8Array } from '@wallet-ui/react-native-kit'
+import { signWalletMessage, WalletSignInError, type RawWallet } from './walletAuth'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import wordmark from './wordmark'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ScrollView, RefreshControl, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native'
+import {
+  ScrollView,
+  RefreshControl,
+  Pressable,
+  Text,
+  TextInput,
+  View,
+  ActivityIndicator,
+  Linking,
+} from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { positions, profit, historyPage, integrationOrigin } from './platform'
 import { SessionProvider, useSession } from './session'
-import { Logo, s, red, Source } from './components'
+import { Logo, s, red, navy, Source } from './components'
 import { usd, type Asset } from './market'
 
 const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID
 const clientId = process.env.EXPO_PUBLIC_PRIVY_CLIENT_ID
 export const configured = !!appId && !!clientId
+class WalletLoginNotice extends Error {}
+function sanitizedCode(error: unknown) {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' && /^[a-z0-9_]{1,60}$/.test(code) ? code : ''
+}
 export function Identity({ children }: { children: ReactNode }) {
   return appId && clientId ? (
     <PrivyProvider appId={appId} clientId={clientId}>
@@ -88,24 +103,82 @@ export function LoginGate({ children }: { children: ReactNode }) {
 }
 function Login() {
   const [emailMode, setEmailMode] = useState(false)
-  const { connect, store, signMessages } = useMobileWallet()
+  const { connectAnd, store, chain, identity } = useMobileWallet()
   const { generateMessage, login } = useLoginWithSiws()
+  const [signer, setSigner] = useState('')
+  const [diagnostic, setDiagnostic] = useState('')
+  function reason(phase: string, error: unknown) {
+    let base: string
+    if (error instanceof WalletLoginNotice || error instanceof WalletSignInError) base = error.message
+    else if (chain !== 'solana:mainnet') base = 'Switch your wallet to Solana mainnet and try again.'
+    else
+      switch (phase) {
+        case 'connect':
+          base = 'Wallet connection was cancelled or unavailable. Unlock your wallet and try again.'
+          break
+        case 'message':
+          base = 'Could not create the sign-in message. Check your connection and try again.'
+          break
+        case 'sign':
+          base = 'The wallet did not return a signature. Approve the message request in your wallet and try again.'
+          break
+        case 'verify':
+          base = 'The wallet signature could not be verified. Use the wallet account linked to DeBro.'
+          break
+        case 'privy':
+          base = 'Wallet sign-in was not accepted. This wallet may not be linked to a DeBro account yet.'
+          break
+        default:
+          base = 'Wallet sign-in failed. Try again or use your linked email.'
+      }
+    // Error codes are enum-like identifiers; never include raw messages,
+    // addresses, tokens or signatures in the diagnostic.
+    const code = sanitizedCode(error)
+    return code ? base + ' (' + code + ')' : base
+  }
   async function walletLogin() {
     setBusy(true)
     setError(false)
+    setDiagnostic('')
+    let phase = 'connect'
     try {
-      if (!store.$selectedAccount.get()) await connect()
-      const address = store.$selectedAccount.get()?.address
-      if (!address) throw Error()
-      const { message } = await generateMessage({
-        from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
-        wallet: { address },
-        chain: 'solana:mainnet',
+      if (chain !== 'solana:mainnet') throw new WalletLoginNotice('Switch your wallet to Solana mainnet and try again.')
+      const signed = await signWalletMessage(
+        {
+          // connectAnd exposes the raw MWA session; Account.tsx owns this cast.
+          transact: (callback) =>
+            connectAnd(async (wallet) => {
+              await callback(wallet as unknown as RawWallet)
+            }),
+          identity,
+          chain,
+          authToken: () => store.$authToken.get(),
+          selected: () => store.$selectedAccount.get(),
+          persist: (auth) => store.persist(auth),
+        },
+        async (wallet) => {
+          setSigner(wallet)
+          phase = 'message'
+          const { message } = await generateMessage({
+            from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
+            wallet: { address: wallet },
+            chain: 'solana:mainnet',
+          })
+          phase = 'sign'
+          return message
+        },
+      )
+      phase = 'privy'
+      await login({
+        message: signed.message,
+        signature: fromUint8Array(signed.signature),
+        wallet: { walletClientType: 'unknown' },
+        disableSignup: true,
       })
-      const signature = await signMessages(new TextEncoder().encode(message))
-      if (store.$selectedAccount.get()?.address !== address) throw Error()
-      await login({ message, signature: fromUint8Array(signature), disableSignup: true })
-    } catch {
+    } catch (error) {
+      const code = sanitizedCode(error)
+      console.info(JSON.stringify({ event: 'wallet_login_failed', stage: phase, ...(code ? { code } : {}) }))
+      setDiagnostic(reason(phase, error))
       setError(true)
     } finally {
       setBusy(false)
@@ -141,10 +214,26 @@ function Login() {
           disabled={busy}
           onPress={() => {
             setError(false)
+            setDiagnostic('')
             setEmailMode(true)
           }}
         />
-        {error && <Text style={{ color: red }}>Wallet sign-in failed. Try again or use your linked email.</Text>}
+        {busy && (
+          <Text style={s.sub}>
+            Waiting for your wallet…
+            {signer ? ` ${signer.slice(0, 6)}…${signer.slice(-5)}` : ''}
+          </Text>
+        )}
+        {!busy && !!signer && !error && (
+          <Text style={s.sub}>
+            Wallet {signer.slice(0, 6)}…{signer.slice(-5)}
+          </Text>
+        )}
+        {error && (
+          <Text accessibilityLiveRegion="polite" style={{ color: red }}>
+            {diagnostic || 'Wallet sign-in failed. Try again or use your linked email.'}
+          </Text>
+        )}
       </View>
     )
   return (
@@ -387,6 +476,7 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
                     {h.data.rows.map((t) => {
                       const asset = assets.find((a) => a.symbol === t.symbol)
                       const isExpanded = historyExpanded === t.id
+                      const signature = t.signature
                       return (
                         <View key={t.id} style={s.historyItem}>
                           <Pressable
@@ -413,7 +503,7 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
                               {isExpanded && <Text style={s.expandHint}>Tap to collapse</Text>}
                             </View>
                           </Pressable>
-                          {isExpanded && t.signature && (
+                          {isExpanded && signature && (
                             <View style={s.historyDetails}>
                               <View style={s.detailRow}>
                                 <Text style={s.detailLabel}>Transaction ID</Text>
@@ -421,12 +511,12 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
                               </View>
                               <View style={s.detailRow}>
                                 <Text style={s.detailLabel}>Signature</Text>
-                                <Text selectable style={s.detailValue}>{t.signature}</Text>
+                                <Text selectable style={s.detailValue}>{signature}</Text>
                               </View>
                               <Pressable
                                 style={s.explorerLink}
                                 onPress={() =>
-                                  Linking.openURL('https://explorer.solana.com/tx/' + encodeURIComponent(t.signature)).catch(
+                                  Linking.openURL('https://explorer.solana.com/tx/' + encodeURIComponent(signature)).catch(
                                     () => undefined,
                                   )
                                 }
@@ -439,7 +529,7 @@ export function SharedPortfolio({ open, assets }: { open: (symbol: string) => vo
                               </View>
                             </View>
                           )}
-                          {isExpanded && !t.signature && (
+                          {isExpanded && !signature && (
                             <View style={s.historyDetails}>
                               <View style={s.detailRow}>
                                 <Text style={s.detailLabel}>Transaction ID</Text>

@@ -2,8 +2,8 @@ import {
   address,
   getAddressEncoder,
   getBase58Decoder,
-  getBase64Encoder,
   getBase64Decoder,
+  getBase64Encoder,
   getTransactionDecoder,
   getTransactionEncoder,
 } from '@solana/kit'
@@ -12,24 +12,57 @@ import { ed25519 } from '@noble/curves/ed25519.js'
 
 export class WalletNotice extends Error {}
 
+type SignTransactions = ReturnType<typeof useMobileWallet>['signTransactions']
+
+// The installed wallet SDK declares a bare payload return, but MWA answers
+// with `{ signed_payloads }` and the Kit-backed proxy may return decoded
+// Transaction objects instead. Always call it with an array and accept every
+// documented shape; the caller re-verifies the transaction bytes afterwards.
+export function signedPayloads(result: unknown): unknown[] {
+  if (Array.isArray(result)) return result
+  if (result && typeof result === 'object' && Array.isArray((result as { signed_payloads?: unknown }).signed_payloads))
+    return (result as { signed_payloads: unknown[] }).signed_payloads
+  if (result && typeof result === 'object' && 'messageBytes' in result && 'signatures' in result) return [result]
+  throw new WalletNotice('Wallet returned no signed payload. No submission made.')
+}
+
+function alreadyDecoded(value: object) {
+  const tx = value as { messageBytes?: unknown; signatures?: unknown }
+  return (
+    ArrayBuffer.isView(tx.messageBytes) &&
+    !!tx.signatures &&
+    typeof tx.signatures === 'object' &&
+    Object.values(tx.signatures as Record<string, unknown>).every(ArrayBuffer.isView)
+  )
+}
+
+export function decodeSignedTransaction(value: unknown) {
+  if (value && typeof value === 'object' && alreadyDecoded(value))
+    return value as ReturnType<ReturnType<typeof getTransactionDecoder>['decode']>
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value))
+    throw new WalletNotice('Wallet returned an invalid signed transaction.')
+  const bytes = getBase64Encoder().encode(value)
+  if (bytes.length > 1232) throw new WalletNotice('Wallet returned an oversized transaction.')
+  const tx = getTransactionDecoder().decode(bytes)
+  if (getBase64Decoder().decode(getTransactionEncoder().encode(tx)) !== value)
+    throw new WalletNotice('Wallet returned a malformed transaction.')
+  return tx
+}
+
 export function decodeUnsigned(transaction: string, wallet: string) {
   if (transaction.length > 1644 || !/^[A-Za-z0-9+/]+={0,2}$/.test(transaction))
     throw new WalletNotice('Invalid transaction format. Request a new review.')
   const bytes = getBase64Encoder().encode(transaction)
-  // This adapter handles v0 packets with only the connected account as signer.
-  if (
-    bytes.length > 1232 ||
-    bytes[0] !== 1 ||
-    bytes[65] !== 128 ||
-    bytes[66] !== 1 ||
-    bytes[67] !== 0 ||
-    bytes.slice(1, 65).some((b) => b !== 0)
-  )
+  // Version 0 message, only zeroed signature slots in the reviewed packet.
+  if (bytes.length > 1232 || bytes[0] < 1 || bytes[0] > 8)
     throw new WalletNotice('Unsupported transaction or signer.')
+  const header = 1 + bytes[0] * 64
+  if (bytes[header] !== 128 || bytes[header + 1] !== bytes[0])
+    throw new WalletNotice('Unsupported transaction or signer.')
+  if (bytes.slice(1, header).some(Boolean)) throw new WalletNotice('Transaction was already signed.')
   const tx = getTransactionDecoder().decode(bytes)
   if (
-    Object.keys(tx.signatures).length !== 1 ||
-    Object.keys(tx.signatures)[0] !== wallet ||
+    !Object.keys(tx.signatures).includes(wallet) ||
     getBase64Decoder().decode(getTransactionEncoder().encode(tx)) !== transaction
   )
     throw new WalletNotice('Cannot verify the transaction signer.')
@@ -37,27 +70,36 @@ export function decodeUnsigned(transaction: string, wallet: string) {
 }
 
 // No RPC submission here. Only the original, reviewed message may leave this boundary.
-export async function signVerified(
-  transaction: string,
-  wallet: string,
-  signTransactions: ReturnType<typeof useMobileWallet>['signTransactions'],
-) {
+export async function signVerified(transaction: string, wallet: string, signTransactions: SignTransactions) {
   const unsigned = decodeUnsigned(transaction, wallet)
-  const signed = await signTransactions(unsigned).catch(() => {
+  let signed
+  try {
+    // Array input keeps the raw MWA result reachable; see signedPayloads.
+    signed = decodeSignedTransaction(signedPayloads(await signTransactions([unsigned]))[0])
+  } catch (error) {
+    if (error instanceof WalletNotice) throw error
     throw new WalletNotice('Wallet cancelled or sign-only approval unavailable. No submission made.')
-  })
-  const signature = signed?.signatures?.[address(wallet)]
-  if (!signature || Object.keys(signed.signatures).length !== 1)
-    throw new WalletNotice('Wallet did not return the requested signature.')
-  const wire = getTransactionEncoder().encode(signed)
+  }
   const original = getBase64Encoder().encode(transaction)
+  const wire = getTransactionEncoder().encode(signed)
+  const keys = Object.keys(unsigned.signatures)
+  const slot = keys.indexOf(wallet)
+  const header = 1 + keys.length * 64
+  const signature = signed.signatures[address(wallet)]
   if (
-    wire[0] !== 1 ||
+    !signature ||
+    Object.keys(signed.signatures).length !== keys.length ||
     wire.length !== original.length ||
-    wire.slice(65).some((byte, index) => byte !== original[index + 65]) ||
+    wire[0] !== original[0] ||
+    wire.slice(header).some((byte, index) => byte !== original[header + index]) ||
+    keys.some((_, index) => {
+      if (index === slot) return false
+      const at = 1 + index * 64
+      return wire.slice(at, at + 64).some((byte, offset) => byte !== original[at + offset])
+    }) ||
     !ed25519.verify(
       new Uint8Array(signature),
-      new Uint8Array(wire.slice(65)),
+      new Uint8Array(unsigned.messageBytes),
       new Uint8Array(getAddressEncoder().encode(address(wallet))),
     )
   )
@@ -78,7 +120,8 @@ export async function signManaged(
   const raw = new Uint8Array(getBase64Encoder().encode(packet.transaction))
   const count = raw[0],
     start = 1 + count * 64
-  if (raw.length > 1232 || count < 1 || count > 8 || raw[start] !== 128 || raw[start + 1] !== count) throw Error()
+  if (raw.length > 1232 || count < 1 || count > 8 || raw[start] !== 128 || raw[start + 1] !== count)
+    throw new WalletNotice('Signing packet is malformed. Request a new review.')
   const tx = getTransactionDecoder().decode(raw)
   const keys = Object.keys(tx.signatures)
   const slot = keys.indexOf(wallet)
@@ -91,21 +134,24 @@ export async function signManaged(
     raw.slice(offset, offset + 64).some(Boolean) ||
     getBase64Decoder().decode(getTransactionEncoder().encode(tx)) !== packet.transaction
   )
-    throw Error()
+    throw new WalletNotice('Signing packet does not match this account. Request a new review.')
   const message = raw.slice(start)
   const digest = await crypto.subtle.digest('SHA-256', message)
   if (Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('') !== packet.messageCommitment)
-    throw Error()
+    throw new WalletNotice('Signing packet changed after review. Nothing was submitted.')
   const signed = await sign(raw.slice())
   if (
     signed.length !== raw.length ||
-    signed.some((b, i) => (i < offset || i >= offset + 64) && b !== raw[i]) ||
+    signed.some((b, i) => (i < offset || i >= offset + 64) && b !== raw[i])
+  )
+    throw new WalletNotice('Wallet changed the signing packet. Nothing was submitted.')
+  if (
     !ed25519.verify(
       signed.slice(offset, offset + 64),
       message,
       new Uint8Array(getAddressEncoder().encode(address(wallet))),
     )
   )
-    throw Error()
+    throw new WalletNotice('Wallet returned an invalid signature. Nothing was submitted.')
   return getBase64Decoder().decode(signed)
 }

@@ -1,0 +1,8 @@
+// Explicit -I test build. No changes to the production entry point.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.afterEvaluate {
+            project.extensions.getByName('react').entryFile.set(project.file('../../tests/fixtures-entry.tsx'))
+        }
+    }
+}

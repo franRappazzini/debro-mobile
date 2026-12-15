@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { integrationOrigin, positions } from './platform'
+import { integrationOrigin, positions, PlatformError } from './platform'
 import { useRef, useState, useEffect, useLayoutEffect } from 'react'
 import { Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
@@ -8,16 +8,51 @@ import { useSession } from './session'
 import { s, red } from './components'
 import type { Asset } from './market'
 import { validAmount, type Side } from './tradeGuard'
-import { signManaged, signVerified } from './tradeSigning'
+import { signManaged, signVerified, WalletNotice } from './tradeSigning'
 import { bindReview, estimate } from './managed'
 import { Wallet } from './wallet'
 
-export default function ManagedTrade({ asset, side, close }: { asset: Asset; side: Side; close: () => void }) {
+class TradeNotice extends Error {}
+
+// Only sanitized server codes and the API's user-facing message are shown.
+function describe(error: unknown, action: string) {
+  if (error instanceof TradeNotice || error instanceof WalletNotice) return error.message
+  if (error instanceof PlatformError) {
+    if (error.status === 401) return 'Session expired. Sign in again.'
+    if (error.status === 429) return 'Too many attempts. Wait a minute and try again.'
+    if (error.detail) return error.detail
+    if (error.code === 'order_unavailable' && error.reason)
+      return 'Order unavailable (' + error.reason + '). Review again for a current order.'
+    if (error.code === 'review_unavailable')
+      return error.diagnostic
+        ? 'Review unavailable (' + error.diagnostic + '). Check funds, amount and service availability.'
+        : 'Review unavailable. Check funds, amount and service availability.'
+    return 'DeBro returned ' + (error.code || 'an error') + ' (' + error.status + '). Try again shortly.'
+  }
+  if (error instanceof TypeError) return 'No connection to DeBro. Check your network and try again.'
+  return action === 'estimate'
+    ? 'No current quote. Check the amount or try again later.'
+    : action === 'review'
+      ? 'Review unavailable. Check funds, amount and service availability.'
+      : 'No confirmed outcome. Check order status before retrying.'
+}
+
+export default function ManagedTrade({
+  asset,
+  side,
+  close,
+  initialAmount = '',
+}: {
+  asset: Asset
+  side: Side
+  close: () => void
+  initialAmount?: string
+}) {
   const cache = useQueryClient()
   const { wallet, client, embedded, kind, id, scope } = useSession()!
   const mwa = useMobileWallet()
   const assetId = asset.symbol.toLowerCase()
-  const [amount, edit] = useState('')
+  const [amount, edit] = useState(initialAmount)
   const [quote, setQuote] = useState<Awaited<ReturnType<typeof estimate>>>()
   const [review, show] = useState<ReturnType<typeof bindReview>>()
   const [busy, setBusy] = useState(false),
@@ -84,22 +119,38 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
       }
       if (action === 'review') {
         const existing = await op('current', { assetId })
-        if (existing.operationId !== null) {
+        if (typeof existing?.operationId === 'string') {
           result(existing)
           return
         }
+        if (existing?.operationId !== null) throw new TradeNotice('Order state unavailable. Try again.')
         attempt.current ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
           n.toString(16).padStart(2, '0'),
         ).join('')
         const intent = { wallet, assetId, direction: side, amount, key: attempt.current }
         const r = await get('trading/mobile-review', intent)
-        show(bindReview(r, { ...intent, mint: asset.mint }, Date.now()))
+        try {
+          show(bindReview(r, { ...intent, mint: asset.mint }, Date.now()))
+        } catch (error) {
+          throw new TradeNotice(
+            error instanceof Error && error.message.length < 80
+              ? 'Review rejected: ' + error.message
+              : 'Review could not be verified. Nothing was signed.',
+          )
+        }
         return
       }
       if (!review) return
       const { operationId, commitment, mode, expires } = review
       const ensure = () => {
-        if (ctl.signal.aborted || Date.now() >= expires || (mode === 'build' ? !external() : !signer)) throw Error()
+        if (ctl.signal.aborted) throw new TradeNotice('Request cancelled. Nothing was submitted.')
+        if (Date.now() >= expires) throw new TradeNotice('Review expired. Request a fresh review.')
+        if (mode === 'build' ? !external() : !signer)
+          throw new TradeNotice(
+            mode === 'build'
+              ? 'Connect the selected wallet in your wallet app, then try again.'
+              : 'Embedded signer unavailable for this wallet.',
+          )
       }
       ensure()
       show(undefined)
@@ -108,7 +159,7 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
       const packet = await op('sign', { operationId, commitment })
       ensure()
       if (packet.commitment !== commitment || packet.executionMode !== mode || !(packet.expiresAt >= expires))
-        throw Error()
+        throw new TradeNotice('Order changed on the server. Nothing was submitted. Review again.')
       const signedTransaction = await signManaged(packet, wallet, async (bytes) => {
         ensure()
         if (mode === 'build') {
@@ -117,20 +168,18 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
         }
         const provider = await signer!.getProvider()
         ensure()
-        return (await provider.request({ method: 'signTransaction', params: { transaction: bytes } })).signedTransaction
+        const result = await provider.request({ method: 'signTransaction', params: { transaction: bytes } })
+        // The embedded provider returns a base64 signed transaction; this
+        // boundary verifies raw bytes and returns raw bytes.
+        if (typeof result?.signedTransaction !== 'string') throw new TradeNotice('Embedded wallet returned no signed transaction.')
+        return new Uint8Array(getBase64Encoder().encode(result.signedTransaction))
       })
       ensure()
       const response = await op('submit', { operationId, commitment, signedTransaction })
-      if (response.operationId !== operationId) throw Error()
+      if (response.operationId !== operationId) throw new TradeNotice('Submission reference changed. Check order status.')
       result(response)
-    } catch {
-      tell(
-        action === 'estimate'
-          ? 'No current quote. Check the amount or try again later.'
-          : action === 'review'
-            ? 'Review unavailable. Check funds, amount and service availability.'
-            : 'No confirmed outcome. Check order status before retrying.',
-      )
+    } catch (error) {
+      tell(describe(error, action))
     } finally {
       flight.current = null
       setBusy(false)

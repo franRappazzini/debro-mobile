@@ -4,8 +4,36 @@ import catalog from './catalog.json' with { type: 'json' }
 const production = 'https://app.debro.finance'
 const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
 export const integrationOrigin =
-  target && target === 'https://debro-mobile-integration-9yi7wwh8m.vercel.app' ? target : null
+  target && target === 'https://debro-mobile-integration-8s7jgc2qz.vercel.app' ? target : null
 export type Get = (path: string, body?: object) => Promise<any>
+// Sanitized failure details from the DeBro API. Only the closed error code,
+// reason and the server's already user-facing message are retained; never the
+// token, wallet signature or raw response body.
+export class PlatformError extends Error {
+  readonly status: number
+  readonly code: string
+  readonly reason: string
+  readonly diagnostic: string
+  readonly detail: string
+  constructor(status: number, raw: unknown) {
+    const body = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+    const code = typeof body.error === 'string' && /^[a-z0-9_]{1,40}$/.test(body.error) ? body.error : ''
+    const reason = typeof body.reason === 'string' && /^[a-z0-9_-]{1,60}$/.test(body.reason) ? body.reason : ''
+    const diagnostic =
+      body.diagnostic && typeof body.diagnostic === 'object' && typeof (body.diagnostic as any).code === 'string' &&
+      /^[a-z0-9_]{1,40}$/.test((body.diagnostic as any).code)
+        ? (body.diagnostic as any).code
+        : ''
+    const detail = typeof body.message === 'string' && body.message.length <= 160 ? body.message : ''
+    super('Platform unavailable')
+    this.name = 'PlatformError'
+    this.status = status
+    this.code = code
+    this.reason = reason
+    this.diagnostic = diagnostic
+    this.detail = detail
+  }
+}
 export function platform(token: string, signal: AbortSignal, scope = '', integration = false): Get {
   if (!token || /\s/.test(token)) throw Error('Missing session')
   return async (path, body) => {
@@ -23,7 +51,7 @@ export function platform(token: string, signal: AbortSignal, scope = '', integra
       credentials: 'omit',
       redirect: 'error',
     })
-    if (!response.ok) throw Error('Platform unavailable')
+    if (!response.ok) throw new PlatformError(response.status, await response.json().catch(() => null))
     const data = await response.json()
     if (path === 'auth/session') return { ...data, scope: response.headers.get('x-debro-session-scope') }
     return data
@@ -180,7 +208,7 @@ export async function historyPage(get: Get, wallet: string, before = '') {
         side: string
         quantity: string | null
         blockTimeMs: number | null
-        investment: { usdc: string | null }
+        investment: { usdc: string | null; signature?: string | null }
       }) => {
         const asset = catalog.find((a) => a.mint === row.asset.mint)
         if (!asset || !['buy', 'sell'].includes(row.side) || typeof row.id !== 'string') throw Error('Unknown trade')
@@ -189,8 +217,13 @@ export async function historyPage(get: Get, wallet: string, before = '') {
           symbol: asset.symbol,
           side: row.side,
           quantity: decimal(row.quantity),
-          cash: decimal(row.investment.usdc),
-          at: row.blockTimeMs,
+          cash: decimal(row.investment?.usdc),
+          at: Number.isSafeInteger(row.blockTimeMs) && row.blockTimeMs! > 0 ? row.blockTimeMs : null,
+          signature:
+            typeof row.investment?.signature === 'string' &&
+            /^[1-9A-HJ-NP-Za-km-z]{64,100}$/.test(row.investment.signature)
+              ? row.investment.signature
+              : null,
         }
       },
     ) as {
@@ -200,6 +233,7 @@ export async function historyPage(get: Get, wallet: string, before = '') {
       quantity: string | null
       cash: string | null
       at: number | null
+      signature: string | null
     }[],
   }
 }

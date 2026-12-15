@@ -290,9 +290,10 @@ function History({ wallet, assets }: { wallet: string; assets: Asset[] }) {
       {q.data && !q.isError && (
         <>
           {!q.data.rows.length && <Text style={s.note}>No trades reported.</Text>}
-          {q.data.rows.map((t) => {
+          {q.data.rows.map((t, i) => {
             const asset = assets.find((a) => a.symbol === t.symbol)
             const isExpanded = expanded === t.id
+            const signature = t.signature
             return (
               <View key={t.id} style={[s.historyItem, i > 0 && s.divider]}>
                 <Pressable
@@ -321,15 +322,15 @@ function History({ wallet, assets }: { wallet: string; assets: Asset[] }) {
                       <Text style={s.detailLabel}>Transaction ID</Text>
                       <Text selectable style={s.detailValue}>{t.id}</Text>
                     </View>
-                    {t.signature && (
+                    {signature && (
                       <>
                         <View style={s.detailRow}>
                           <Text style={s.detailLabel}>Signature</Text>
-                          <Text selectable style={s.detailValue}>{t.signature}</Text>
+                          <Text selectable style={s.detailValue}>{signature}</Text>
                         </View>
                         <Pressable
                           style={s.explorerLink}
-                          onPress={() => Linking.openURL('https://explorer.solana.com/tx/' + encodeURIComponent(t.signature)).catch(() => undefined)}
+                          onPress={() => Linking.openURL('https://explorer.solana.com/tx/' + encodeURIComponent(signature)).catch(() => undefined)}
                         >
                           <Text style={s.explorerLinkText}>View on Solana Explorer ↗</Text>
                         </Pressable>
@@ -337,7 +338,7 @@ function History({ wallet, assets }: { wallet: string; assets: Asset[] }) {
                     )}
                     <View style={s.detailRow}>
                       <Text style={s.detailLabel}>Status</Text>
-                      <Text style={s.detailValue}>{t.signature ? 'Confirmed' : 'Pending / Unavailable'}</Text>
+                      <Text style={s.detailValue}>{signature ? 'Confirmed' : 'Pending / Unavailable'}</Text>
                     </View>
                   </View>
                 )}
@@ -455,6 +456,7 @@ const s = StyleSheet.create({
   summaryLabel: { fontSize: 13, color: muted, fontWeight: '600' },
   summaryValue: { fontSize: 22, fontWeight: '700', color: navy, fontVariant: ['tabular-nums'] },
   note: { fontSize: 13, lineHeight: 19, color: muted },
+  label: { fontSize: 16, fontWeight: '600', color: navy },
   warning: { fontSize: 13, lineHeight: 19, color: '#9E454F' },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   number: {

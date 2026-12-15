@@ -1,0 +1,140 @@
+import { address, getAddressCodec, getBase64Encoder, type Address } from '@solana/kit'
+import { ed25519 } from '@noble/curves/ed25519.js'
+
+function sameBytes(left: Uint8Array, right: Uint8Array) {
+  return left.length === right.length && left.every((byte, index) => byte === right[index])
+}
+
+/**
+ * MWA returns the signed payload, not the bare signature. The reference
+ * implementation puts the message first and the 64-byte signature last; verify
+ * the signature and message in either order so a wallet quirk cannot turn a
+ * valid signature into a wrong SIWS submission. Returns the 64-byte signature,
+ * or null when the payload does not prove ownership of the wallet.
+ */
+export function verifySignedMessage(payload: Uint8Array, message: Uint8Array, wallet: string) {
+  let key: Uint8Array
+  try {
+    key = new Uint8Array(getAddressCodec().encode(address(wallet)))
+  } catch {
+    return null
+  }
+  const valid = (signature: Uint8Array) => signature.length === 64 && ed25519.verify(signature, message, key)
+  if (payload.length === 64) return valid(payload) ? payload : null
+  if (payload.length !== message.length + 64) return null
+  const tail = payload.slice(-64)
+  if (valid(tail) && sameBytes(payload.slice(0, -64), message)) return tail
+  const head = payload.slice(0, 64)
+  if (valid(head) && sameBytes(payload.slice(64), message)) return head
+  return null
+}
+
+export type AuthorizedAccount = { address: Address; addressBase64: string; label?: string }
+// The raw MWA proxy exposed inside a transact() session.
+export type RawWallet = {
+  authorize(params: {
+    identity: { name?: string; uri?: string; icon?: string }
+    chain: string
+    auth_token?: string
+  }): Promise<{ accounts: readonly { address: string; label?: string }[]; auth_token: string }>
+  signMessages(params: {
+    addresses: string[]
+    payloads: readonly (string | Uint8Array)[]
+  }): Promise<{ signed_payloads: readonly string[] } | readonly Uint8Array[]>
+}
+export type WalletSignInInput = {
+  transact: (callback: (wallet: RawWallet) => Promise<void>) => Promise<unknown>
+  identity: { name?: string; uri?: string; icon?: string }
+  chain: string
+  authToken: () => string | undefined
+  selected: () => { address: Address; addressBase64: string } | undefined
+  persist: (auth: {
+    accounts: AuthorizedAccount[]
+    selectedAccount: AuthorizedAccount
+    authToken: string
+  }) => Promise<void>
+}
+export class WalletSignInError extends Error {}
+
+function authorizationFailed(error: unknown) {
+  const value = error as { name?: unknown; code?: unknown } | null
+  return value?.name === 'SolanaMobileWalletAdapterProtocolError' && value.code === -1
+}
+
+/**
+ * Authorize, then generate the SIWS message between two short MWA sessions and
+ * sign it only for the account pinned by the first session. Keeping message
+ * generation outside the wallet session matters: the Privy SDK's request is
+ * aborted while the wallet activity holds the foreground. The signing session
+ * must still contain the pinned account or the flow fails closed.
+ */
+export async function signWalletMessage(input: WalletSignInInput, makeMessage: (wallet: string) => Promise<string>) {
+  async function authorize(wallet: RawWallet) {
+    const params = { identity: input.identity, chain: input.chain }
+    const token = input.authToken()
+    let auth
+    try {
+      auth = await wallet.authorize(token ? { ...params, auth_token: token } : params)
+    } catch (error) {
+      // Stale authorization is retried once without the token, like the SDK.
+      if (!token || !authorizationFailed(error)) throw error
+      auth = await wallet.authorize(params)
+    }
+    if (!auth || !Array.isArray(auth.accounts) || !auth.accounts.length || typeof auth.auth_token !== 'string')
+      throw new WalletSignInError('Wallet returned no authorized account.')
+    const accounts: AuthorizedAccount[] = auth.accounts.map((account) => {
+      if (typeof account.address !== 'string') throw new WalletSignInError('Wallet returned an invalid account.')
+      let decoded: Address
+      try {
+        decoded = getAddressCodec().decode(new Uint8Array(getBase64Encoder().encode(account.address)))
+      } catch {
+        throw new WalletSignInError('Wallet returned an invalid account.')
+      }
+      return {
+        address: decoded,
+        addressBase64: account.address,
+        ...(typeof account.label === 'string' ? { label: account.label } : {}),
+      }
+    })
+    const previous = input.selected()
+    const selected = accounts.find((account) => account.addressBase64 === previous?.addressBase64) ?? accounts[0]
+    await input.persist({ accounts, selectedAccount: selected, authToken: auth.auth_token })
+    return selected
+  }
+  let pinned: AuthorizedAccount | undefined = input.selected()
+  if (!pinned)
+    await input.transact(async (wallet) => {
+      pinned = await authorize(wallet)
+    })
+  if (!pinned) throw new WalletSignInError('Wallet did not complete authorization.')
+  const account = pinned
+  const message = await makeMessage(account.address)
+  const bytes = new TextEncoder().encode(message)
+  let signature: Uint8Array | undefined
+  await input.transact(async (wallet) => {
+    const selected = await authorize(wallet)
+    if (selected.addressBase64 !== account.addressBase64)
+      throw new WalletSignInError('Wallet account changed. Reconnect with the intended account.')
+    console.info(JSON.stringify({ event: 'wallet_sign_request', messageLength: bytes.length }))
+    // The MWA proxy accepts raw message bytes and encodes them for the wallet.
+    const signed = await wallet.signMessages({
+      addresses: [account.addressBase64],
+      payloads: [bytes],
+    })
+    const encoded = Array.isArray(signed)
+      ? signed[0]
+      : (signed as { signed_payloads?: readonly string[] }).signed_payloads?.[0]
+    const payload =
+      typeof encoded === 'string'
+        ? new Uint8Array(getBase64Encoder().encode(encoded))
+        : encoded instanceof Uint8Array
+          ? encoded
+          : undefined
+    if (!payload) throw new WalletSignInError('Wallet returned no signature.')
+    console.info(JSON.stringify({ event: 'wallet_sign_response', payloadLength: payload.length }))
+    signature = verifySignedMessage(payload, bytes, account.address) ?? undefined
+    if (!signature) throw new WalletSignInError('Wallet signature could not be verified.')
+  })
+  if (!signature) throw new WalletSignInError('Wallet did not complete the request.')
+  return { address: account.address, message, signature }
+}

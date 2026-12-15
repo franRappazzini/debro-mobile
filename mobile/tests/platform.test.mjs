@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import list from '../src/catalog.json' with { type: 'json' }
-import { association, positions, profit, indicative, platform, assetHistory } from '../src/platform.ts'
+import { association, positions, profit, indicative, platform, assetHistory, historyPage, PlatformError } from '../src/platform.ts'
 const { mint, symbol } = list[0]
 test('no wallet alone, expired session, mismatched identity or devnet association', async () => {
   assert.throws(() => platform('', new AbortController().signal))
@@ -123,5 +123,83 @@ test('native chart history validates asset identity, range and bounded points', 
       assetHistory(getInvalid, asset, 7, () => now),
       JSON.stringify(patch),
     )
+  }
+})
+
+test('history rows expose only a well-formed explorer signature and time', async () => {
+  const signature = '5' + 'a'.repeat(87)
+  const row = (extra = {}) => ({
+    id: 'trade-1',
+    asset: { mint },
+    side: 'buy',
+    quantity: '1.5',
+    blockTimeMs: 1_800_000_000_000,
+    investment: { usdc: '-12.34', signature },
+    ...extra,
+  })
+  const get = async () => ({ network: 'mainnet', trades: [row()], nextCursor: 'cursor-2' })
+  const page = await historyPage(get, mint)
+  assert.equal(page.next, 'cursor-2')
+  assert.deepEqual(page.rows[0], {
+    id: 'trade-1',
+    symbol,
+    side: 'buy',
+    quantity: '1.5',
+    cash: '-12.34',
+    at: 1_800_000_000_000,
+    signature,
+  })
+  for (const [extra, expectedSignature, expectedAt] of [
+    [{ investment: { usdc: '-12.34', signature: 'not a signature' } }, null, 1_800_000_000_000],
+    [{ investment: { usdc: '-12.34', signature: null } }, null, 1_800_000_000_000],
+    [{ blockTimeMs: 0 }, signature, null],
+    [{ blockTimeMs: 1.5 }, signature, null],
+    [{ blockTimeMs: null }, signature, null],
+  ]) {
+    const [result] = (await historyPage(async () => ({ network: 'mainnet', trades: [row(extra)] }), mint)).rows
+    assert.equal(result.signature, expectedSignature)
+    assert.equal(result.at, expectedAt)
+  }
+  await assert.rejects(historyPage(async () => ({ network: 'devnet', trades: [] }), mint))
+  await assert.rejects(
+    historyPage(async () => ({ network: 'mainnet', trades: Array.from({ length: 16 }, () => row()) }), mint),
+  )
+})
+
+test('API failures keep a sanitized code, reason and message without the token', async () => {
+  const original = globalThis.fetch
+  const token = 'secret.privy.token'
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        error: 'order_unavailable',
+        reason: 'policy_slippage',
+        message: 'Slippage limit exceeded.',
+        diagnostic: { code: 'policy_slippage', metadata: { actual: 51 } },
+      }),
+      { status: 422 },
+    )
+  try {
+    const get = platform(token, new AbortController().signal)
+    const error = await get('auth/session').catch((e) => e)
+    assert(error instanceof PlatformError)
+    assert.equal(error.status, 422)
+    assert.equal(error.code, 'order_unavailable')
+    assert.equal(error.reason, 'policy_slippage')
+    assert.equal(error.diagnostic, 'policy_slippage')
+    assert.equal(error.detail, 'Slippage limit exceeded.')
+    assert(!JSON.stringify({ ...error, message: error.message }).includes(token))
+    assert(!('body' in error))
+  } finally {
+    globalThis.fetch = original
+  }
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ error: 'review_unavailable', diagnostic: { code: '<script>' } }), { status: 422 })
+  try {
+    const error = await platform('token', new AbortController().signal)('auth/session').catch((e) => e)
+    assert(error instanceof PlatformError)
+    assert.equal(error.diagnostic, '')
+  } finally {
+    globalThis.fetch = original
   }
 })
