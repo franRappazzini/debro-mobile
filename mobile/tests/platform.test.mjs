@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import list from '../src/catalog.json' with { type: 'json' }
-import { association, positions, profit, indicative, platform } from '../src/platform.ts'
+import { association, positions, profit, indicative, platform, assetHistory } from '../src/platform.ts'
 const { mint, symbol } = list[0]
 test('no wallet alone, expired session, mismatched identity or devnet association', async () => {
   assert.throws(() => platform('', new AbortController().signal))
@@ -53,4 +53,75 @@ test('individual platform prices require matching mint and freshness', async () 
   assert.equal((await indicative(get, symbol)).price, '1.01')
   row.mint = list[1].mint
   await assert.rejects(indicative(get, symbol))
+})
+
+test('native chart history validates asset identity, range and bounded points', async () => {
+  const asset = { symbol, mint }
+  const assetId = symbol.toLowerCase()
+  const now = 1_800_000_000_000
+  const response = () => ({
+    network: 'solana-mainnet',
+    assetId,
+    symbol,
+    mint,
+    days: 7,
+    source: 'CoinGecko',
+    retrievedAt: now,
+    prices: [
+      [now - 86_400_000, 12.5],
+      [now - 60_000, 13.25],
+    ],
+  })
+  const expected = [
+    [now - 86_400_000, 12.5],
+    [now - 60_000, 13.25],
+  ]
+  const get = async (path) => {
+    assert.equal(path, `assets/history?asset=${assetId}&days=7`)
+    return response()
+  }
+  assert.deepEqual(await assetHistory(get, asset, 7, () => now), expected)
+  for (const days of [0, 2, 31, 7.5]) await assert.rejects(assetHistory(get, asset, days, () => now))
+  for (const patch of [
+    { network: 'devnet' },
+    { assetId: 'other' },
+    { symbol: 'OTHER' },
+    { mint: list[1].mint },
+    { days: 1 },
+    { source: 'Other' },
+    { retrievedAt: 0 },
+    { retrievedAt: now + 120_000 },
+    { prices: [[now - 60_000, 13.25]] },
+    {
+      prices: [
+        [now, 13.25],
+        [now, 13.5],
+      ],
+    },
+    {
+      prices: [
+        [now - 120_000, 0],
+        [now, 13.5],
+      ],
+    },
+    {
+      prices: [
+        [now - 120_000, 1],
+        [now + 120_000, 2],
+      ],
+    },
+    {
+      prices: [
+        [now - 10 * 86_400_000, 1],
+        [now, 2],
+      ],
+    },
+    { prices: Array.from({ length: 1001 }, (_, i) => [now - (1001 - i) * 1000, i + 1]) },
+  ]) {
+    const getInvalid = async () => ({ ...response(), ...patch })
+    await assert.rejects(
+      assetHistory(getInvalid, asset, 7, () => now),
+      JSON.stringify(patch),
+    )
+  }
 })

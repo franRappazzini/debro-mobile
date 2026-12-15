@@ -4,7 +4,7 @@ import catalog from './catalog.json' with { type: 'json' }
 const production = 'https://app.debro.finance'
 const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
 export const integrationOrigin =
-  target && target === 'https://debro-mobile-integration-38ctd30p9.vercel.app' ? target : null
+  target && target === 'https://debro-mobile-integration-9yi7wwh8m.vercel.app' ? target : null
 export type Get = (path: string, body?: object) => Promise<any>
 export function platform(token: string, signal: AbortSignal, scope = '', integration = false): Get {
   if (!token || /\s/.test(token)) throw Error('Missing session')
@@ -203,6 +203,48 @@ export async function historyPage(get: Get, wallet: string, before = '') {
     }[],
   }
 }
+export async function assetHistory(get: Get, asset: { symbol: string; mint: string }, days: number, now = Date.now) {
+  if (![1, 7, 30].includes(days)) throw Error('Invalid range')
+  const assetId = asset.symbol.toLowerCase()
+  const data = await get('assets/history?asset=' + encodeURIComponent(assetId) + '&days=' + days)
+  const current = now()
+  if (
+    data?.network !== 'solana-mainnet' ||
+    data.assetId !== assetId ||
+    data.symbol !== asset.symbol ||
+    data.mint !== asset.mint ||
+    data.days !== days ||
+    data.source !== 'CoinGecko' ||
+    !Number.isSafeInteger(data.retrievedAt) ||
+    data.retrievedAt <= 0 ||
+    data.retrievedAt > current + 60000 ||
+    !Array.isArray(data.prices) ||
+    data.prices.length < 2 ||
+    data.prices.length > 1000
+  )
+    throw Error('Invalid history')
+  let previous = 0
+  const points = data.prices.map((point: unknown) => {
+    if (!Array.isArray(point) || point.length !== 2) throw Error('Invalid history')
+    const [at, price] = point
+    if (
+      typeof at !== 'number' ||
+      !Number.isSafeInteger(at) ||
+      at <= previous ||
+      at <= 0 ||
+      at > current + 60000 ||
+      typeof price !== 'number' ||
+      !Number.isFinite(price) ||
+      price <= 0
+    )
+      throw Error('Invalid history')
+    previous = at
+    return [at, price] as [number, number]
+  })
+  if (points[0][0] < current - (days + 2) * 86_400_000) throw Error('Invalid history')
+  return points
+}
+
 export async function marketObservations(get: Get) {
   const { assets } = await get('assets/market-data')
   if (!Array.isArray(assets) || !assets.length || assets.length > 500) throw Error('Invalid market feed')

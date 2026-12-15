@@ -2,18 +2,47 @@ import { useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import Svg, { Path, Line, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
-import { cachedHistory, history, usd, type Point } from './market'
+import { cachedHistory, history, supported, usd, type Point } from './market'
+import { assetHistory, integrationOrigin } from './platform'
+import { useSession } from './session'
+import catalog from './catalog.json'
 import { s, navy, grey, green, red, bg } from './components'
 
-export default function Chart({ symbol }: { symbol: string }) {
+export default function Chart({ symbol, preview }: { symbol: string; preview?: number[] }) {
+  const session = useSession()
   const [range, setRange] = useState(7)
+  const asset = catalog.find((item) => item.symbol === symbol)
+  const native = !!session && !!integrationOrigin && !!asset
+  const enabled = native || supported(symbol)
   const q = useQuery({
-    queryKey: ['history', symbol, range],
-    queryFn: () => history(symbol, range),
-    initialData: () => cachedHistory(symbol, range),
+    queryKey: native
+      ? ['asset-history', session!.id, session!.scope, symbol, range, 'integration']
+      : ['history', symbol, range],
+    queryFn: async ({ signal }) => {
+      if (native) return assetHistory(await session!.client(signal, true), asset!, range)
+      return history(symbol, range)
+    },
+    initialData: native ? undefined : () => cachedHistory(symbol, range),
     initialDataUpdatedAt: 0,
+    enabled,
+    gcTime: native ? 300000 : 86400000,
     staleTime: 120000,
   })
+  const previewValues = preview && preview.length >= 2 ? preview : null
+  if (!enabled)
+    return (
+      <View style={s.panel}>
+        <Text style={s.title}>Token price</Text>
+        {previewValues ? (
+          <>
+            <PreviewPlot values={previewValues} />
+            <Text style={s.sub}>7-day price preview · Detailed chart requires DeBro sign-in</Text>
+          </>
+        ) : (
+          <Text style={s.sub}>Chart unavailable</Text>
+        )}
+      </View>
+    )
   return (
     <View style={s.panel}>
       <View style={s.spread}>
@@ -23,6 +52,9 @@ export default function Chart({ symbol }: { symbol: string }) {
             <Pressable
               key={n}
               onPress={() => setRange(n)}
+              accessibilityRole="button"
+              accessibilityLabel={`${n} day price history`}
+              accessibilityState={{ selected: n === range }}
               style={{
                 paddingHorizontal: 10,
                 paddingVertical: 12,
@@ -36,18 +68,33 @@ export default function Chart({ symbol }: { symbol: string }) {
         </View>
       </View>
       {q.data && q.isError && <Text style={{ color: red }}>Saved history · Refresh failed</Text>}
-      {q.isLoading ? (
-        <ActivityIndicator color={navy} style={{ height: 180 }} />
-      ) : q.data ? (
+      {q.data ? (
         <Plot key={range} points={q.data} />
+      ) : q.isLoading ? (
+        previewValues ? (
+          <>
+            <PreviewPlot values={previewValues} />
+            <Text style={s.sub}>7-day price preview · Loading detailed history…</Text>
+          </>
+        ) : (
+          <ActivityIndicator color={navy} style={{ height: 180 }} />
+        )
+      ) : previewValues ? (
+        <>
+          <PreviewPlot values={previewValues} />
+          <Pressable onPress={() => q.refetch()} style={{ paddingVertical: 8 }} accessibilityRole="button">
+            <Text style={{ color: red }}>Detailed history unavailable · Tap to retry</Text>
+          </Pressable>
+        </>
       ) : (
-        <Pressable onPress={() => q.refetch()} style={{ paddingVertical: 36 }}>
+        <Pressable onPress={() => q.refetch()} style={{ paddingVertical: 36 }} accessibilityRole="button">
           <Text style={s.sub}>History unavailable · Tap to retry</Text>
         </Pressable>
       )}
     </View>
   )
 }
+
 function Plot({ points }: { points: Point[] }) {
   const [width, setWidth] = useState(280)
   const [now] = useState(() => Date.now())
@@ -58,7 +105,7 @@ function Plot({ points }: { points: Point[] }) {
     low = Math.min(...prices),
     high = Math.max(...prices)
   const color = last[1] >= first[1] ? green : red
-  const x = (p: Point) => 4 + ((width - 8) * (p[0] - first[0])) / (last[0] - first[0])
+  const x = (p: Point) => 4 + ((width - 8) * (p[0] - first[0])) / (last[0] - first[0] || 1)
   const y = (p: Point) => (high === low ? 68 : 130 - (122 * (p[1] - low)) / (high - low))
   const path = points.map((p, i) => (i ? 'L' : 'M') + x(p).toFixed(1) + ' ' + y(p).toFixed(1)).join(' ')
   const selected =
@@ -103,23 +150,35 @@ function Plot({ points }: { points: Point[] }) {
   )
 }
 
-export function Sparkline({ values }: { values: number[] }) {
+function PreviewPlot({ values }: { values: number[] }) {
   const low = Math.min(...values),
     high = Math.max(...values)
   const path = values
     .map(
-      (v, i) => (i ? 'L' : 'M') + (i * 280) / (values.length - 1) + ',' + (90 - (80 * (v - low)) / (high - low || 1)),
+      (v, i) =>
+        (i ? 'L' : 'M') +
+        ((i * 280) / (values.length - 1)).toFixed(1) +
+        ',' +
+        (90 - (80 * (v - low)) / (high - low || 1)).toFixed(1),
     )
     .join(' ')
   return (
-    <View style={s.panel}>
-      <Text style={s.title}>7-day token price</Text>
+    <View style={{ gap: 6 }}>
       <Svg viewBox="0 0 280 100" width="100%" height={112}>
         <Path d={path} stroke={navy} strokeWidth={2} fill="none" />
       </Svg>
       <Text style={s.sub}>
-        {usd(low)}–{usd(high)}
+        7-day range {usd(low)}–{usd(high)}
       </Text>
+    </View>
+  )
+}
+
+export function Sparkline({ values }: { values: number[] }) {
+  return (
+    <View style={s.panel}>
+      <Text style={s.title}>7-day token price</Text>
+      <PreviewPlot values={values} />
     </View>
   )
 }

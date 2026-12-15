@@ -1,5 +1,7 @@
 import { useSession } from '../session'
 import ManagedTrade from '../ManagedTrade'
+import BottomSheet from '../BottomSheet'
+import Research from '../Research'
 import { Account, configured, SharedPortfolio } from '../Account'
 import { useEffect, useState } from 'react'
 import {
@@ -22,7 +24,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Wallet } from '../wallet'
 import Portfolio from '../Portfolio'
-import Chart, { Sparkline } from '../Chart'
+import Chart from '../Chart'
 import Trade from '../Trade'
 import { fallback, markets, stale, usd, supported, cachedMarkets } from '../market'
 import { navy, grey, red, green, s, Source, Logo, Badge, Icon } from '../components'
@@ -142,15 +144,14 @@ export default function Index() {
         </Text>
       )}
       {error}
-      {asset.sparkline ? (
-        <Sparkline values={asset.sparkline} />
-      ) : supported(symbol) ? (
-        <Chart symbol={symbol} />
+      {asset.sparkline || native || supported(symbol) ? (
+        <Chart symbol={symbol} preview={asset.sparkline} />
       ) : (
         <Text style={s.sub}>Chart unavailable</Text>
       )}
 
       <Source />
+      <Research asset={asset} />
       <View style={s.panel}>
         <Text style={s.title}>Verified mint</Text>
         <Text selectable style={s.sub}>
@@ -292,16 +293,36 @@ export default function Index() {
   return (
     <SafeAreaView style={[s.page, { paddingTop: 8 }]}>
       {asset ? (
-        side ? (
-          native ? (
-            <ManagedTrade key={key} asset={asset} side={side} close={() => trade(null)} />
-          ) : (
-            <Trade key={key} symbol={symbol} side={side} onClose={() => trade(null)} />
-          )
+        native ? (
+          <>
+            {detail}
+            {!!session?.wallet && side && (
+              <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
+                {(['buy', 'sell'] as const).map((t) => (
+                  <Pressable
+                    key={t}
+                    style={[s.action, { flex: 1, backgroundColor: t === 'buy' ? green : red }]}
+                    onPress={() => trade(t)}
+                  >
+                    <Text style={s.label}>
+                      {t === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+            {side && (
+              <BottomSheet key={key} label="order sheet" close={() => trade(null)}>
+                <ManagedTrade key={key} asset={asset} side={side} close={() => trade(null)} />
+              </BottomSheet>
+            )}
+          </>
+        ) : side ? (
+          <Trade key={key} symbol={symbol} side={side} onClose={() => trade(null)} />
         ) : (
           <>
             {detail}
-            {(native || supported(symbol)) && (!session || !!session.wallet) && (
+            {(!session || !!session.wallet) && (
               <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
                 {(['buy', 'sell'] as const).map((t) => (
                   <Pressable

@@ -3,22 +3,25 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MobileWalletProvider, createSolanaMainnet } from '@wallet-ui/react-native-kit'
 import { Stack } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const cluster = createSolanaMainnet({ url: 'https://api.mainnet-beta.solana.com' })
 const identity = { name: 'DeBro', uri: 'https://debro-mobile-api.vercel.app' }
 export default function Layout() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <Identity>
-        <MobileWalletProvider cache={session} cluster={cluster} identity={identity}>
-          <StatusBar style="dark" />
-          <LoginGate>
-            <Stack screenOptions={{ headerShown: false }} />
-          </LoginGate>
-        </MobileWalletProvider>
-      </Identity>
-    </QueryClientProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <QueryClientProvider client={queryClient}>
+        <Identity>
+          <MobileWalletProvider cache={session} cluster={cluster} identity={identity}>
+            <StatusBar style="dark" />
+            <LoginGate>
+              <Stack screenOptions={{ headerShown: false }} />
+            </LoginGate>
+          </MobileWalletProvider>
+        </Identity>
+      </QueryClientProvider>
+    </GestureHandlerRootView>
   )
 }
 
