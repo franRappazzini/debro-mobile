@@ -2,30 +2,21 @@
 
 Native Android client for Solana xStocks. Private hackathon build. See [progress and verification](PROGRESS.md) before using. This project has no permission to sign on behalf of a wallet.
 
-## Release candidate · December 14, 2026
+## Android 1.1.1
 
-[Standalone ARM64 APK](artifacts/DeBro-arm64.apk) · [52-second Android recording](artifacts/DeBro-demo.mp4) · [Live health](https://debro-mobile-api.vercel.app/api/health) · [Check results](evidence/checks.txt)
+[Standalone ARM64 APK](artifacts/DeBro-1.1.1-arm64.apk) · [Service health](https://debro-mobile-api.vercel.app/api/health) · [Verification](ACCEPTANCE.md)
 
-Artifact links are local to the build workspace. The binaries are excluded from Git. Replace those two links with owner-approved public links for submission. The app and API source revision is `3d65d859379fa11f86c78d6bb4da548129a7bf84`. Android package `finance.debro.mobile` version 1.0.0 requires Android 7 or newer and arm64-v8a. APK SHA-256 is `bf335ca08feed56b39921c2467b7e01300b4cf30debc4bec6ab9865e5971ecf4`.
+Local artifacts are excluded from Git. Install over finance.debro.mobile with the same signing identity. The original release and the 1.1 fallback remain in artifacts.
 
-| Markets | QR match | Portfolio | Unsigned buy |
-|---|---|---|---|
-| ![Market list](evidence/markets.png) | ![Apple xStock detail](evidence/qr-detail.png) | ![Empty test portfolio](evidence/portfolio.png) | ![Unsigned quote](evidence/estimate.png) |
+Markets opens five live xStocks. Discover searches 108 verified identities projected from DeBro's gecko-mainnet snapshot. Tap a listing for its mint and star it to save it on this device. The guest service covers only AAPLx, NVDAx, TSLAx, SPYx and QQQx for prices, charts, wallet balances and unsigned estimates. Watchlists and public prices and history use MMKV. Saved observations expire from startup cache after 24 hours and refresh on load. Portfolio results are memory-only. Wallet authorization lasts for this process.
 
-### Demo walkthrough
+Buy and Sell show non-executable estimates. Open DeBro Web to sign in and start a separate order. No quote or wallet credentials are passed to the browser. Native submission is unavailable pending funded validation and shared lifecycle integration. Never clear an unresolved signature from an earlier build to place another order.
 
-1. Browse as a guest. Search for an asset, star it, and show the saved watchlist. All prices and changes are for Solana tokens.
-2. In Settings, connect through MWA and approve the verification message. Show the verified result and the disposable wallet’s actual empty portfolio. Pull to refresh.
-3. Scan [this AAPLx test QR](evidence/AAPLx-qr.png) with the rear camera. The app compares the raw address to a local mint allowlist and opens the matching detail screen. Touch the price chart and switch time ranges.
-4. Select Buy and enter 10 USDC. Get estimate displays the scaled output, minimum, fee, slippage and countdown. Stop there. The demo never sends a trade.
+## Existing DeBro users
 
-The video uses an Android 15 emulator, a camera image input and a separately installed Fake Wallet. The backend provides live mainnet reads. The five assets are AAPLx, NVDAx, TSLAx, SPYx and QQQx. The app keeps an in-process wallet session and a persistent local watchlist. It uses camera verification as its mobile feature. There are no push alerts or background trades.
+The supplied build has guest and external wallet access. To enable the optional account section in Settings, register an Android client for finance.debro.mobile in the **existing** DeBro Privy app under App settings → Clients. Confirm email code login is enabled. Set the public identifiers EXPO_PUBLIC_PRIVY_APP_ID and EXPO_PUBLIC_PRIVY_CLIENT_ID in an ignored mobile/.env.local and rebuild. Keep all secrets server-side. Do not reuse the browser client ID.
 
-### Limits before use
-
-The build passed native connection, local message verification, account switching, portfolio refresh, chart interaction, camera lookup and unsigned quotes. Live tests used empty disposable accounts. Funded simulation, transaction signing and settlement on mainnet remain unverified. Quotes can fail because of provider limits, issuer restrictions or an unsupported route. If an execution response is lost, the app persists the public signature for that wallet and blocks another swap until the status check resolves. A dropped transaction with no RPC status may stay blocked. Do not clear app data to retry it.
-
-The live deployment uses public upstream limits and an isolated ticket secret. npm audit reports moderate transitive advisories in both dependency trees. Review these and the limitations in [the acceptance matrix](PROGRESS.md#acceptance-matrix) before distributing.
+Test with a dedicated existing linked email and mainnet wallet. Confirm Settings shows only the associated addresses, compare holdings and P&L with DeBro, switch wallets, restart, then sign out and verify private data disappears. Check asset detail for the separate indicative reference. The SDK handles session storage. Account reads require the production bearer contract. They do not enroll MWA accounts or initiate embedded wallet signing. External wallet disconnect and account logout are independent.
 
 ## How Solana Mobile is used
 
@@ -48,14 +39,14 @@ Use an arm64 Android device with an MWA-compatible wallet. Use [Fake Wallet](htt
 ```sh
 (cd backend && npm ci && npm test && node scripts/check-reads.mjs && node test/trade-live.mjs)
 node backend/scripts/check-deployment.mjs
-(cd mobile && npm ci && npx tsc --noEmit && npm run lint:check)
+(cd mobile && npm ci && npx tsc --noEmit && npm run lint:check && npm test)
 ./scripts/release.sh
-python3 scripts/audit.py artifacts/DeBro-arm64.apk
-adb install -r artifacts/DeBro-arm64.apk
+python3 scripts/audit.py artifacts/DeBro-1.1.1-arm64.apk
+adb install -r artifacts/DeBro-1.1.1-arm64.apk
 adb shell am start -n finance.debro.mobile/.MainActivity
 ```
 
-To deploy from a dedicated project, run `cd backend`, `vercel link --project debro-mobile-api` and `vercel deploy --prod` with the intended team. For a new signing key, replace the public fingerprint in backend/lib/assetlinks.json with the SHA-256 from `apksigner verify --print-certs artifacts/DeBro-arm64.apk` run at repository root. The deployed /.well-known/assetlinks.json must return HTTP 200 and exactly application/json for Android verification.
+To deploy from a dedicated project, run `cd backend`, `vercel link --project debro-mobile-api` and `vercel deploy --prod` with the intended team. For a new signing key, replace the public fingerprint in backend/lib/assetlinks.json with the SHA-256 from `apksigner verify --print-certs artifacts/DeBro-1.1.1-arm64.apk` run at repository root. The deployed /.well-known/assetlinks.json must return HTTP 200 and exactly application/json for Android verification.
 
 The build signs the standalone ARM64 APK with a dedicated local hackathon key under ignored .local/signing. Protect this directory and retain it for upgrades. A new key cannot upgrade an existing installation. Use a separate owner-managed key and distribution review before public release. The audit script checks patterns in Git objects and decompressed APK entries. It cannot guarantee absence of every secret.
 
@@ -65,7 +56,7 @@ The client pins the HTTPS origin in mobile/src/market.ts and the MWA identity in
 
 The portfolio uses confirmed Solana mainnet RPC, the chain clock, mint owner and decimals, and associated token accounts only. Non-associated holdings are excluded. Token-2022 scales use the exact binary multiplier ratio with integer arithmetic and floor rounding. The server checks spendability separately from displayed balances. Missing evidence blocks trading.
 
-Direct USDC swaps use Jupiter Swap V2 Metis ExactIn. An estimate has no transaction. A funded review requires a fresh balance, supported route, taker, ATA, simulation and fee checks. The server authenticates short-lived terms and the message digest. Execution requires the wallet signature on unchanged bytes and rechecks funds and validity. Confirmation requires confirmed or finalized RPC status. Never retry an ambiguous submission. Check the signature on Solana Explorer. No settlement is claimed by these read-only smoke tests.
+The isolated server retains the prior order code for rollback. Direct USDC swaps use Jupiter Swap V2 Metis ExactIn. An estimate has no transaction. A funded review requires a fresh balance, supported route, taker, ATA, simulation and fee checks. The server authenticates short-lived terms and the message digest. Execution requires the wallet signature on unchanged bytes and rechecks funds and validity. Confirmation requires confirmed or finalized RPC status. Never retry an ambiguous submission. Check the signature on Solana Explorer. No settlement is claimed by these read-only smoke tests.
 
 ## Provenance and eligibility
 

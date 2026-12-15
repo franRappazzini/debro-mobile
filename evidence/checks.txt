@@ -1,68 +1,3 @@
-3d65d859379fa11f86c78d6bb4da548129a7bf84
-Mon Dec 14 19:28:36 UTC 2026
-Typecheck OK
-
-> mobile@0.0.0 lint:check
-> expo lint
-
-Lint OK
-(node:34236) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://mobile/src/tradeGuard.ts is not specified and it doesn't parse as CommonJS.
-Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
-To eliminate this warning, add "type": "module" to mobile/package.json.
-(Use `node --trace-warnings ...` to show where the warning was created)
-✔ estimate never signs, stale or mismatched orders fail closed (1.146416ms)
-✔ exact decimal input survives precision boundaries (0.119625ms)
-✔ duplicate taps, account changes and cancellation invalidate asynchronous attempts (0.34ms)
-✔ timeout, missing signature or unexpected status cannot unlock a pending transaction (0.108875ms)
-ℹ tests 4
-ℹ suites 0
-ℹ pass 4
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 134.365333
-
-> test
-> node --test test/*.test.mjs
-
-✔ catalog is unique, valid and fixed to supported mainnet programs (1.827ms)
-✔ scaled display and spend floor, quantities greater than 2^53, u64 bounds (1.872167ms)
-✔ chain clock gates scale changes, activation limits expiry, missing evidence fails closed (0.903625ms)
-✔ fresh confirmed ATA is spendable, frozen is held, stale clock and missing scales fail closed (26.149875ms)
-✔ keep provider time, nulls and zero change distinct, reject duplicate identities (1.443375ms)
-✔ history is bounded, coalesced, rejects invalid prices and duplicate parameters (1.045584ms)
-✔ IP limits, oversized response, provider errors and sensitive body redaction (0.893916ms)
-✔ order checks taker, mints, amount, slippage, floor, fee, gas, expiry and route (3.62375ms)
-✔ review ticket rejects tampering, expiry and switched accounts (1.936333ms)
-✔ offline disposable signer must return identical v0 message and valid signature (6.619916ms)
-✔ simulation requires exact debit, minimum output, fees and expected swap instruction (3.12025ms)
-✔ execute sends original signed bytes only once, maps timeout and failed lookup to unknown (0.394042ms)
-✔ only confirmed or finalized RPC evidence resolves an ambiguous transaction (0.40225ms)
-✔ upstream no route and rate limits stay sanitized and do not auto-retry (12.325541ms)
-ℹ tests 14
-ℹ suites 0
-ℹ pass 14
-ℹ fail 0
-ℹ cancelled 0
-ℹ skipped 0
-ℹ todo 0
-ℹ duration_ms 229.128625
-481525643 AAPLx scale 1.0038023030588032 empty wallet verified
-481525643 NVDAx scale 1.0028200945446666 empty wallet verified
-481525643 TSLAx scale 1 empty wallet verified
-481525643 SPYx scale 1.007474126658766 empty wallet verified
-481525643 QQQx scale 1.0034560758968376 empty wallet verified
-481525643 USDC scale 1 empty wallet verified
-481525643 SOL scale 1 empty wallet verified
-AAPLx price returned at 2026-12-14T19:27:53.000Z
-NVDAx price returned at 2026-12-14T19:27:53.000Z
-TSLAx price returned at 2026-12-14T19:27:53.000Z
-SPYx price returned at 2026-12-14T19:27:53.000Z
-QQQx price returned at 2026-12-14T19:27:53.000Z
-AAPLx week 168 points
-2026-12-14T19:28:43.756Z USDC 10000000 → AAPLx 2993451 min 2978483 fee bps 10 slippage bps 50
-2026-12-14T19:28:44.951Z AAPLx 1000000 → USDC 3333344 min 3316677 fee bps 10 slippage bps 50
 health 200
 markets 200
 history 200
@@ -71,29 +6,8 @@ estimate buy 200
 order buy 400
 estimate sell 200
 order sell 400
-Verifies
-Verified using v1 scheme (JAR signing): false
-Verified using v2 scheme (APK Signature Scheme v2): true
-Verified using v3 scheme (APK Signature Scheme v3): true
-Verified using v3.1 scheme (APK Signature Scheme v3.1): false
-Verified using v3.2 scheme (APK Signature Scheme v3.2): false
-Verified using v4 scheme (APK Signature Scheme v4): false
-Verified for SourceStamp: false
-Number of signers: 1
-package: name='finance.debro.mobile' versionCode='1' versionName='1.0.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
-sdkVersion:'24'
-targetSdkVersion:'36'
-uses-permission: name='android.permission.CAMERA'
-uses-permission: name='android.permission.INTERNET'
-uses-permission: name='android.permission.VIBRATE'
-uses-permission: name='finance.debro.mobile.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
-uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
-application-label:'DeBro'
-native-code: 'arm64-v8a'
-bf335ca08feed56b39921c2467b7e01300b4cf30debc4bec6ab9865e5971ecf4  artifacts/DeBro-arm64.apk
-{"ok":true,"service":"debro-mobile","network":"mainnet-beta"}
-Git objects checked 241
-APK entries including Hermes bundle 1266
-Checked android-release.log
-Checked inc.log
-No pattern hits
+auth/session 401
+portfolio?view=association 401
+assets/catalog 401
+assets/market-data?asset=aaplx 401
+portfolio 401

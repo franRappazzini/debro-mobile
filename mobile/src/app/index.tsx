@@ -1,3 +1,4 @@
+import { Account, configured, Reference } from '../Account'
 import { useEffect, useState } from 'react'
 import {
   View,
@@ -126,8 +127,9 @@ export default function Index() {
       {supported(symbol) ? (
         <Chart symbol={symbol} />
       ) : (
-        <Text style={s.sub}>Catalog only · Live data and trading are unavailable for this asset.</Text>
+        <Text style={s.sub}>Guest charts and trading are unavailable for this asset.</Text>
       )}
+      {configured && <Reference symbol={symbol} />}
       <Source />
       <View style={s.panel}>
         <Text style={s.title}>Verified mint</Text>
@@ -253,6 +255,7 @@ export default function Index() {
   const settings = (
     <ScrollView contentContainerStyle={s.pad}>
       <Text style={s.h1}>Settings</Text>
+      {configured && <Account />}
       <View style={s.panel}>
         <Text style={s.title}>Wallet</Text>
         <Text style={s.sub}>Solana mainnet · Mobile Wallet Adapter</Text>
@@ -264,7 +267,7 @@ export default function Index() {
       <View style={s.panel}>
         <Text style={s.title}>Data and privacy</Text>
         <Text style={s.sub}>
-          MWA connects your wallet only. DeBro account sign-in is unavailable in this build. DeBro sends your public
+          MWA connects your wallet only. Disconnect MWA separately from any DeBro account. DeBro sends your public
           address to its API for balances and order checks. Your watchlist stays here. Public prices and charts are
           cached on this device.
         </Text>

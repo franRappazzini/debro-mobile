@@ -1,3 +1,4 @@
+import { Identity } from '../Account'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MobileWalletProvider, createSolanaMainnet } from '@wallet-ui/react-native-kit'
 import { Stack } from 'expo-router'
@@ -9,10 +10,12 @@ const identity = { name: 'DeBro', uri: 'https://debro-mobile-api.vercel.app' }
 export default function Layout() {
   return (
     <QueryClientProvider client={queryClient}>
-      <MobileWalletProvider cache={session} cluster={cluster} identity={identity}>
-        <StatusBar style="dark" />
-        <Stack screenOptions={{ headerShown: false }} />
-      </MobileWalletProvider>
+      <Identity>
+        <MobileWalletProvider cache={session} cluster={cluster} identity={identity}>
+          <StatusBar style="dark" />
+          <Stack screenOptions={{ headerShown: false }} />
+        </MobileWalletProvider>
+      </Identity>
     </QueryClientProvider>
   )
 }
