@@ -71,7 +71,13 @@ export async function positions(get: Get, wallet: string) {
     usdc: data.fundsStatus === 'fresh' ? units(data.usdcTotalAtoms, 6) : null,
     sol: data.fundsStatus === 'fresh' ? units(data.solLamports, 9) : null,
     rows: data.positions.map(
-      (p: { asset: { mint: string }; uiAmount: string; decimals: number; quantityValidUntil?: number }) => {
+      (p: {
+        asset: { mint: string }
+        uiAmount: string
+        decimals: number
+        indicativeValueUsd?: number
+        quantityValidUntil?: number
+      }) => {
         const asset = catalog.find((a) => a.mint === p.asset.mint)
         if (
           !asset ||
@@ -81,9 +87,18 @@ export async function positions(get: Get, wallet: string) {
           (p.quantityValidUntil !== undefined && p.quantityValidUntil <= Date.now())
         )
           throw Error('Unverified position')
-        return { symbol: asset.symbol, amount: p.uiAmount }
+        return {
+          symbol: asset.symbol,
+          amount: p.uiAmount,
+          value:
+            typeof p.indicativeValueUsd === 'number' &&
+            Number.isFinite(p.indicativeValueUsd) &&
+            p.indicativeValueUsd >= 0
+              ? p.indicativeValueUsd
+              : null,
+        }
       },
-    ) as { symbol: string; amount: string }[],
+    ) as { symbol: string; amount: string; value: number | null }[],
   }
 }
 export async function profit(get: Get, wallet: string) {
@@ -207,6 +222,7 @@ export async function marketRows(get: Get) {
         mint: a.mint,
         price: Number(row.indicativePriceUsd),
         image: row.imageUrl,
+        sparkline: row.sparkline7d,
         updatedAt: row.priceRetrievedAt,
         change: decimal(row.change24hPercent) ? Number(row.change24hPercent) : null,
       },

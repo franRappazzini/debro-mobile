@@ -11,7 +11,7 @@ type Fields = [
   'liquidityUsd',
   'liquidityAt',
 ]
-export type Asset = Listing & { image: string | null } & Record<Fields[number], number | null>
+export type Asset = Listing & { image: string | null; sparkline?: number[] } & Record<Fields[number], number | null>
 export function empty(a: Listing): Asset {
   return {
     ...a,
@@ -57,6 +57,13 @@ export function normalize(rows: unknown, list: Listing[], now: number): Asset[] 
     const validRange = updatedAt && low && high && low <= high
     return {
       ...a,
+      sparkline:
+        Array.isArray(r.sparkline) &&
+        r.sparkline.length >= 2 &&
+        r.sparkline.length <= 300 &&
+        r.sparkline.every((p: unknown) => typeof p === 'number' && Number.isFinite(p) && p > 0)
+          ? r.sparkline
+          : undefined,
       updatedAt,
       price,
       liquidityAt,

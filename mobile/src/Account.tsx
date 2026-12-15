@@ -1,11 +1,16 @@
-import { PrivyProvider, usePrivy, useLoginWithEmail } from '@privy-io/expo'
+import { PrivyProvider, usePrivy, useLoginWithEmail, useLoginWithSiws } from '@privy-io/expo'
+import { useMobileWallet, fromUint8Array } from '@wallet-ui/react-native-kit'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import { SvgXml } from 'react-native-svg'
+import wordmark from './wordmark'
 import { useState, type ReactNode } from 'react'
 import { ScrollView, RefreshControl, Pressable, Text, TextInput, View } from 'react-native'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { positions, profit, historyPage, integrationOrigin } from './platform'
 import { SessionProvider, useSession } from './session'
 import { s, red, Source } from './components'
-import { stamp } from './market'
+import { Logo } from './components'
+import { stamp, usd, type Asset } from './market'
 
 const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID
 const clientId = process.env.EXPO_PUBLIC_PRIVY_CLIENT_ID
@@ -16,7 +21,9 @@ export function Identity({ children }: { children: ReactNode }) {
       <SessionProvider>{children}</SessionProvider>
     </PrivyProvider>
   ) : (
-    <>{children}</>
+    <SafeAreaView style={s.pad}>
+      <Text>DeBro sign-in is unavailable.</Text>
+    </SafeAreaView>
   )
 }
 function Button({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
@@ -27,7 +34,9 @@ function Button({ label, onPress, disabled = false }: { label: string; onPress: 
   )
 }
 export function Account() {
+  const cache = useQueryClient()
   const { user, isReady, logout, error } = usePrivy()
+  const { disconnect, account } = useMobileWallet()
   const [leaving, setLeaving] = useState(false)
   const [failed, setFailed] = useState(false)
   if (error || !isReady) return <Text style={s.sub}>{error ? 'Account unavailable' : 'Checking session…'}</Text>
@@ -42,6 +51,8 @@ export function Account() {
           setLeaving(true)
           try {
             await logout()
+            cache.clear()
+            if (account) await disconnect().catch(() => undefined)
             setFailed(false)
           } catch {
             setFailed(true)
@@ -55,7 +66,51 @@ export function Account() {
     </View>
   )
 }
+export function LoginGate({ children }: { children: ReactNode }) {
+  const { user, isReady, error } = usePrivy()
+  if (isReady && user && !error) return <>{children}</>
+  return (
+    <SafeAreaView style={s.page}>
+      <ScrollView
+        contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center' }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <SvgXml xml={wordmark} width={142} height={36} />
+        <Text style={s.h1}>Sign in to DeBro</Text>
+        {isReady && !error ? (
+          <Login />
+        ) : (
+          <Text>{error ? 'Sign-in unavailable. Reopen DeBro to retry.' : 'Checking session…'}</Text>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  )
+}
 function Login() {
+  const [emailMode, setEmailMode] = useState(false)
+  const { connect, store, signMessages } = useMobileWallet()
+  const { generateMessage, login } = useLoginWithSiws()
+  async function walletLogin() {
+    setBusy(true)
+    setError(false)
+    try {
+      if (!store.$selectedAccount.get()) await connect()
+      const address = store.$selectedAccount.get()?.address
+      if (!address) throw Error()
+      const { message } = await generateMessage({
+        from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
+        wallet: { address },
+        chain: 'solana:mainnet',
+      })
+      const signature = await signMessages(new TextEncoder().encode(message))
+      if (store.$selectedAccount.get()?.address !== address) throw Error()
+      await login({ message, signature: fromUint8Array(signature), disableSignup: true })
+    } catch {
+      setError(true)
+    } finally {
+      setBusy(false)
+    }
+  }
   const { sendCode, loginWithCode } = useLoginWithEmail()
   const [email, setEmail] = useState(''),
     [code, setCode] = useState(''),
@@ -77,10 +132,24 @@ function Login() {
       setBusy(false)
     }
   }
+  if (!emailMode)
+    return (
+      <View style={s.panel}>
+        <Button label="Connect Wallet" disabled={busy} onPress={walletLogin} />
+        <Button
+          label="Continue with Email"
+          disabled={busy}
+          onPress={() => {
+            setError(false)
+            setEmailMode(true)
+          }}
+        />
+        {error && <Text style={{ color: red }}>Wallet sign-in failed. Try again or use your linked email.</Text>}
+      </View>
+    )
   return (
     <View style={s.panel}>
-      <Text style={s.title}>Existing DeBro account</Text>
-      <Text style={s.sub}>Use your linked email. Signing in does not link or authorize an external wallet.</Text>
+      <Text style={s.title}>Continue with Email</Text>
       <TextInput
         style={[s.field, { flex: 0 }]}
         value={email}
@@ -145,30 +214,35 @@ function Linked() {
     </>
   )
 }
-export function SharedPortfolio({ open }: { open: (symbol: string) => void }) {
+export function SharedPortfolio({ open, assets }: { open: (symbol: string) => void; assets: Asset[] }) {
   const session = useSession()!
   const { scope, wallet, id, client, refresh } = session
   const [cursor, page] = useState('')
   const q = useQuery({
     queryKey: ['holdings', id, scope, wallet, 'mainnet'],
-    gcTime: 0,
+    gcTime: 300000,
+    staleTime: 30000,
     enabled: !!wallet,
     refetchInterval: 30000,
     queryFn: async ({ signal }) => positions(await client(signal), wallet),
   })
   const pnl = useQuery({
     queryKey: ['pnl', id, scope, wallet, 'mainnet'],
-    gcTime: 0,
+    gcTime: 300000,
+    staleTime: 30000,
     enabled: !!wallet,
     queryFn: async ({ signal }) => profit(await client(signal), wallet),
   })
   const h = useQuery({
     queryKey: ['history', id, scope, wallet, 'mainnet', cursor],
-    gcTime: 0,
+    gcTime: 300000,
+    staleTime: 30000,
     enabled: !!wallet && !!integrationOrigin,
     queryFn: async ({ signal }) => historyPage(await client(signal, true), wallet, cursor),
   })
-  const data = { holdings: q.isError ? null : q.data, pnl: pnl.isError ? null : pnl.data }
+  const data = { holdings: q.data, pnl: pnl.data }
+  const rows = data.holdings?.rows
+  const total = rows?.every((p) => p.value !== null) ? rows.reduce((sum, p) => sum + (p.value ?? 0), 0) : null
   return (
     <ScrollView
       contentContainerStyle={s.pad}
@@ -200,19 +274,28 @@ export function SharedPortfolio({ open }: { open: (symbol: string) => void }) {
             <View style={s.panel}>
               {data.holdings && (
                 <Text style={s.title}>
-                  {data.holdings.usdc ?? '—'} USDC · {data.holdings.sol ?? '—'} SOL
+                  {format(data.holdings.usdc)} USDC · {format(data.holdings.sol)} SOL
                 </Text>
               )}
-              <Text style={s.title}>DeBro holdings</Text>
+              <Text style={s.title}>Portfolio value · {usd(total)}</Text>
+              <Text style={s.sub}>Holdings value</Text>
+              {q.isError && <Text style={s.sub}>Balances could not refresh</Text>}
               {data.holdings ? (
                 <>
                   <Text style={s.sub}>As of {stamp(data.holdings.at)}</Text>
                   {!data.holdings.rows.length && <Text>No positions reported.</Text>}
-                  {data.holdings.rows.map((p) => (
-                    <Text style={{ paddingVertical: 10 }} onPress={() => open(p.symbol)} key={p.symbol}>
-                      {p.symbol} · {p.amount}
-                    </Text>
-                  ))}
+                  {data.holdings.rows.map((p) => {
+                    const asset = assets.find((a) => a.symbol === p.symbol)
+                    return (
+                      <Pressable style={[s.row, { paddingVertical: 10 }]} onPress={() => open(p.symbol)} key={p.symbol}>
+                        {asset && <Logo asset={asset} />}
+                        <Text style={{ flex: 1 }}>
+                          {p.symbol} · {format(p.amount)}
+                        </Text>
+                        <Text>{usd(p.value)}</Text>
+                      </Pressable>
+                    )
+                  })}
                 </>
               ) : (
                 <Text>Holdings unavailable</Text>
@@ -229,9 +312,9 @@ export function SharedPortfolio({ open }: { open: (symbol: string) => void }) {
                     <View key={p.symbol}>
                       <Text style={s.title}>{p.symbol}</Text>
                       <Text>
-                        Realized {p.realized ?? '—'} · Unrealized {p.unrealized ?? '—'}
+                        Realized {format(p.realized, true)} · Unrealized {format(p.unrealized, true)}
                       </Text>
-                      <Text>Average buy {p.average ?? '—'}</Text>
+                      <Text>Average buy {format(p.average, true)}</Text>
                     </View>
                   ))}
                 </>
@@ -250,7 +333,7 @@ export function SharedPortfolio({ open }: { open: (symbol: string) => void }) {
                 {h.data.rows.map((t) => (
                   <View key={t.id}>
                     <Text>
-                      {t.side} {t.quantity ?? '—'} {t.symbol} · {t.cash ?? '—'} USDC
+                      {t.side} {format(t.quantity)} {t.symbol} · {format(t.cash)} USDC
                     </Text>
                     <Text style={s.sub}>{t.at ? stamp(t.at) : 'Time unavailable'}</Text>
                   </View>
@@ -268,4 +351,10 @@ export function SharedPortfolio({ open }: { open: (symbol: string) => void }) {
       )}
     </ScrollView>
   )
+}
+
+function format(value: string | null, money = false) {
+  if (value === null) return '—'
+  const n = Number(value)
+  return money ? usd(n) : new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 }).format(n)
 }

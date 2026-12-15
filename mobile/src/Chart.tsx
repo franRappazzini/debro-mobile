@@ -102,3 +102,24 @@ function Plot({ points }: { points: Point[] }) {
     </View>
   )
 }
+
+export function Sparkline({ values }: { values: number[] }) {
+  const low = Math.min(...values),
+    high = Math.max(...values)
+  const path = values
+    .map(
+      (v, i) => (i ? 'L' : 'M') + (i * 280) / (values.length - 1) + ',' + (90 - (80 * (v - low)) / (high - low || 1)),
+    )
+    .join(' ')
+  return (
+    <View style={s.panel}>
+      <Text style={s.title}>7-day token price</Text>
+      <Svg viewBox="0 0 280 100" width="100%" height={112}>
+        <Path d={path} stroke={navy} strokeWidth={2} fill="none" />
+      </Svg>
+      <Text style={s.sub}>
+        {usd(low)}–{usd(high)}
+      </Text>
+    </View>
+  )
+}

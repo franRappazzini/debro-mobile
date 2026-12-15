@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { integrationOrigin } from './platform'
 import { useRef, useState, useEffect, useLayoutEffect } from 'react'
 import { Linking, Keyboard, Pressable, ScrollView, Text, TextInput } from 'react-native'
@@ -12,7 +13,8 @@ import { bindReview, estimate } from './managed'
 import { Wallet } from './wallet'
 
 export default function ManagedTrade({ asset, side, close }: { asset: Asset; side: Side; close: () => void }) {
-  const { wallet, client, embedded, kind } = useSession()!
+  const cache = useQueryClient()
+  const { wallet, client, embedded, kind, id, scope } = useSession()!
   const mwa = useMobileWallet()
   const assetId = asset.symbol.toLowerCase()
   const [amount, edit] = useState('')
@@ -61,6 +63,9 @@ export default function ManagedTrade({ asset, side, close }: { asset: Asset; sid
         canDismiss(r.status === 'prepared')
         tell(done ? 'Order ' + r.status : 'Order unresolved. Check status before placing another order.')
         if (done) attempt.current = ''
+        if (r.status === 'finalized')
+          for (const family of ['holdings', 'pnl', 'history'])
+            void cache.invalidateQueries({ queryKey: [family, id, scope, wallet, 'mainnet'] })
       }
       if (action === 'status' || action === 'dismiss') {
         const response = await op(action, { operationId: pending })

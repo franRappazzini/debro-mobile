@@ -22,14 +22,14 @@ import { useQuery } from '@tanstack/react-query'
 import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Wallet } from '../wallet'
 import Portfolio from '../Portfolio'
-import Chart from '../Chart'
+import Chart, { Sparkline } from '../Chart'
 import Trade from '../Trade'
 import { fallback, markets, stale, usd, supported, cachedMarkets } from '../market'
 import { navy, grey, red, green, s, Source, Logo, Badge, Icon } from '../components'
 import wordmark from '../wordmark'
 const storage = createMMKV({ id: 'debro.watch' })
-const tabs = ['Markets', 'Portfolio', 'Settings'] as const
-const icons = ['trending-up', 'wallet-outline', 'settings-outline'] as const
+const tabs = ['Markets', 'Portfolio', 'Settings', 'Futures'] as const
+const icons = ['trending-up', 'wallet-outline', 'settings-outline', 'bar-chart-outline'] as const
 export default function Index() {
   const [tab, setTab] = useState(0)
   const [search, setSearch] = useState('')
@@ -85,7 +85,8 @@ export default function Index() {
   const [limit, setLimit] = useState(20)
   const rows = assets.filter(
     (a) =>
-      (filter === 0 ? available(a.symbol) : filter === 1 || favorites.includes(a.symbol)) &&
+      (filter === 0 ||
+        (filter === 1 ? a.kind === 'stock' : filter === 2 ? a.kind === 'etf' : favorites.includes(a.symbol))) &&
       (a.name + ' ' + a.symbol).toLowerCase().includes(search.trim().toLowerCase()),
   )
   const refresh = (
@@ -141,7 +142,13 @@ export default function Index() {
         </Text>
       )}
       {error}
-      {supported(symbol) ? <Chart symbol={symbol} /> : <Text style={s.sub}>No guest chart for this asset.</Text>}
+      {asset.sparkline ? (
+        <Sparkline values={asset.sparkline} />
+      ) : supported(symbol) ? (
+        <Chart symbol={symbol} />
+      ) : (
+        <Text style={s.sub}>Chart unavailable</Text>
+      )}
 
       <Source />
       <View style={s.panel}>
@@ -184,7 +191,7 @@ export default function Index() {
         <Ionicons name="search-outline" size={21} color={grey} />
         <TextInput
           accessibilityLabel="Search assets"
-          placeholder={filter === 0 ? 'Search live markets' : 'Search xStocks and ETFs'}
+          placeholder={'Search xStocks and ETFs'}
           placeholderTextColor={grey}
           autoCorrect={false}
           value={search}
@@ -195,7 +202,7 @@ export default function Index() {
       </View>
       <View style={s.spread}>
         <View style={s.row}>
-          {['Live', 'Discover', 'Watchlist'].map((name, i) => (
+          {['All', 'Stocks', 'ETFs', 'Watchlist'].map((name, i) => (
             <Pressable
               key={name}
               onPress={() => {
@@ -257,7 +264,7 @@ export default function Index() {
         )}
         {!rows.length && (
           <Text style={[s.sub, { paddingVertical: 22 }]}>
-            {filter === 2 && !favorites.length ? 'Star an asset to save it on this device.' : 'No matching assets.'}
+            {filter === 3 && !favorites.length ? 'Star an asset to save it on this device.' : 'No matching assets.'}
           </Text>
         )}
       </View>
@@ -280,16 +287,6 @@ export default function Index() {
           </Text>
         </View>
       )}
-      <View style={s.panel}>
-        <Text style={s.title}>Data and privacy</Text>
-        <Text style={s.sub}>
-          MWA connects your wallet only. Disconnect MWA separately from any DeBro account. DeBro sends your public
-          address to its API for balances and order checks. Your watchlist stays here. Public prices and charts are
-          cached on this device.
-        </Text>
-        <Text style={s.sub}>DeBro 1.2 · Jupiter swaps · CoinGecko markets</Text>
-        <Source />
-      </View>
     </ScrollView>
   )
   return (
@@ -327,7 +324,7 @@ export default function Index() {
             list
           ) : tab === 1 ? (
             session ? (
-              <SharedPortfolio key={key} open={open} />
+              <SharedPortfolio key={key} open={open} assets={assets} />
             ) : (
               <Portfolio assets={assets} open={open} />
             )
@@ -338,10 +335,11 @@ export default function Index() {
             {tabs.map((name, i) => (
               <Pressable
                 key={name}
+                disabled={i === 3}
                 onPress={() => setTab(i)}
                 accessibilityRole="tab"
-                accessibilityState={{ selected: tab === i }}
-                style={{ flex: 1, alignItems: 'center', gap: 4, minHeight: 46 }}
+                accessibilityState={{ selected: tab === i, disabled: i === 3 }}
+                style={{ flex: 1, alignItems: 'center', gap: 4, minHeight: 46, opacity: i === 3 ? 0.45 : 1 }}
               >
                 <Ionicons name={icons[i]} size={24} color={i === tab ? navy : grey} />
                 <Text style={{ color: i === tab ? navy : grey, fontWeight: i === tab ? '700' : '400', fontSize: 12 }}>

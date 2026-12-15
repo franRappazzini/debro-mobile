@@ -1,4 +1,4 @@
-import { Identity } from '../Account'
+import { Identity, LoginGate } from '../Account'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MobileWalletProvider, createSolanaMainnet } from '@wallet-ui/react-native-kit'
 import { Stack } from 'expo-router'
@@ -13,7 +13,9 @@ export default function Layout() {
       <Identity>
         <MobileWalletProvider cache={session} cluster={cluster} identity={identity}>
           <StatusBar style="dark" />
-          <Stack screenOptions={{ headerShown: false }} />
+          <LoginGate>
+            <Stack screenOptions={{ headerShown: false }} />
+          </LoginGate>
         </MobileWalletProvider>
       </Identity>
     </QueryClientProvider>
