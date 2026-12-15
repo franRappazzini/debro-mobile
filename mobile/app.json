@@ -9,7 +9,7 @@
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
       "allowBackup": false,
-      "versionCode": 6
+      "versionCode": 7
     },
     "experiments": {
       "reactCompiler": true,
@@ -35,7 +35,7 @@
     "scheme": "debro-mobile",
     "slug": "debro-mobile",
     "userInterfaceStyle": "light",
-    "version": "1.4.0",
+    "version": "1.5.0",
     "backgroundColor": "#F0F0F2"
   }
 }
