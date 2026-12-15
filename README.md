@@ -2,9 +2,9 @@
 
 Native Android client for Solana xStocks. Private hackathon build. See [progress and verification](PROGRESS.md) before using. This project has no permission to sign on behalf of a wallet.
 
-## Android 1.2.0
+## Android 1.3.0
 
-[Standalone ARM64 APK](artifacts/DeBro-1.2.0-arm64.apk) · [Service health](https://debro-mobile-api.vercel.app/api/health) · [Verification](ACCEPTANCE.md)
+[Standalone ARM64 APK](artifacts/DeBro-1.3.0-arm64.apk) · [Service health](https://debro-mobile-api.vercel.app/api/health) · [Verification](ACCEPTANCE.md)
 
 Local artifacts are excluded from Git. Install over finance.debro.mobile with the same signing identity. The original release and the 1.1 fallback remain in artifacts.
 
@@ -39,12 +39,12 @@ Use an arm64 Android device with an MWA-compatible wallet. Use [Fake Wallet](htt
 node backend/scripts/check-deployment.mjs
 (cd mobile && npm ci && npx tsc --noEmit && npm run lint:check && npm test)
 ./scripts/release.sh
-python3 scripts/audit.py artifacts/DeBro-1.2.0-arm64.apk
-adb install -r artifacts/DeBro-1.2.0-arm64.apk
+python3 scripts/audit.py artifacts/DeBro-1.3.0-arm64.apk
+adb install -r artifacts/DeBro-1.3.0-arm64.apk
 adb shell am start -n finance.debro.mobile/.MainActivity
 ```
 
-To deploy from a dedicated project, run `cd backend`, `vercel link --project debro-mobile-api` and `vercel deploy --prod` with the intended team. For a new signing key, replace the public fingerprint in backend/lib/assetlinks.json with the SHA-256 from `apksigner verify --print-certs artifacts/DeBro-1.2.0-arm64.apk` run at repository root. The deployed /.well-known/assetlinks.json must return HTTP 200 and exactly application/json for Android verification.
+To deploy from a dedicated project, run `cd backend`, `vercel link --project debro-mobile-api` and `vercel deploy --prod` with the intended team. For a new signing key, replace the public fingerprint in backend/lib/assetlinks.json with the SHA-256 from `apksigner verify --print-certs artifacts/DeBro-1.3.0-arm64.apk` run at repository root. The deployed /.well-known/assetlinks.json must return HTTP 200 and exactly application/json for Android verification.
 
 The build signs the standalone ARM64 APK with a dedicated local hackathon key under ignored .local/signing. Protect this directory and retain it for upgrades. A new key cannot upgrade an existing installation. Use a separate owner-managed key and distribution review before public release. The audit script checks patterns in Git objects and decompressed APK entries. It cannot guarantee absence of every secret.
 
