@@ -11,8 +11,8 @@ Read MISSION.md, ACCEPTANCE.md and PROGRESS.md before changing code. Execute the
 - Public release is a separate owner action after license/secret/proprietary-code review. Do not copy private source wholesale or expose internal endpoints/credentials. Prefer minimal clean shared logic, public interfaces and approved branding assets. Record provenance and licenses.
 
 ## Execution loop
-1. Inspect local tools, git status, source references and official docs. Establish deadline and prioritized work. Scaffold with official solana-mobile CLI, prove MWA connect/sign and first APK before feature work.
-2. Implement smallest vertical slice using real data, then complete P0 in MISSION.md. Parallelize independent tasks only where useful and avoid competing edits. Keep dependencies minimal, compatible with selected template.
+1. Inspect local tools, git status, source references and official docs. Establish deadline and prioritized work. Preserve the existing native baseline and rollback artifacts.
+2. Implement smallest vertical slice using real data, then complete P0 in MISSION.md. Work in a single session without subagents. Keep dependencies minimal, compatible with selected template.
 3. Run typecheck, lint, targeted tests and build; install APK with adb, inspect actual Android screenshots/logs and exercise core paths. Fix regressions and repeat. Use emulator/Fake Wallet only as test tooling, not in release. Commit coherent milestones directly to main; push after checks and record exact SHA.
 4. Always keep a buildable baseline. Cut P1/P2 if time threatens P0; reserve final hours for APK, smoke tests and evidence. Do not stop after a plan, scaffold, green typecheck or partial screen.
 5. Finish with reproducible APK, backend health evidence, exact tested commit, artifact path/checksum, README and honest acceptance matrix. If a mandatory external dependency blocks full completion, deliver best runnable result and precise handoff; clearly flag failed/unverified criteria. Do not invent an ongoing background process or promise future completion.

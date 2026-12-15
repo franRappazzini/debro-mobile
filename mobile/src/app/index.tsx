@@ -20,9 +20,8 @@ import { useMobileWallet } from '@wallet-ui/react-native-kit'
 import { Wallet } from '../wallet'
 import Portfolio from '../Portfolio'
 import Chart from '../Chart'
-import Scanner from '../Scanner'
 import Trade from '../Trade'
-import { fallback, markets, stale, usd } from '../market'
+import { fallback, markets, stale, usd, supported, cachedMarkets } from '../market'
 import { navy, grey, red, green, s, Source, Logo, Badge, Icon } from '../components'
 import wordmark from '../wordmark'
 const storage = createMMKV({ id: 'debro.watch' })
@@ -32,13 +31,18 @@ export default function Index() {
   const [tab, setTab] = useState(0)
   const [search, setSearch] = useState('')
   const [favorites, setFavorites] = useState(() => storage.getString('symbols')?.split(',').filter(Boolean) ?? [])
-  const [saved, setSaved] = useState(false)
+  const [filter, setFilter] = useState(0)
   const [symbol, select] = useState('')
-  const [scan, setScan] = useState(false)
-  const [verified, setVerified] = useState(false)
   const [side, trade] = useState<'buy' | 'sell' | null>(null)
   const { account } = useMobileWallet()
-  const q = useQuery({ queryKey: ['markets'], queryFn: markets, refetchInterval: 60000, staleTime: 30000 })
+  const q = useQuery({
+    queryKey: ['markets'],
+    queryFn: markets,
+    initialData: cachedMarkets,
+    initialDataUpdatedAt: 0,
+    refetchInterval: 60000,
+    staleTime: 30000,
+  })
   const assets = q.data ?? fallback
   const asset = assets.find((a) => a.symbol === symbol)
   const liked = favorites.includes(symbol)
@@ -49,21 +53,18 @@ export default function Index() {
   }
   function open(sym: string) {
     Keyboard.dismiss()
-    setVerified(scan)
-    setScan(false)
     select(sym)
   }
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (side) trade(null)
-      else if (scan) setScan(false)
       else if (symbol) select('')
       else if (tab) setTab(0)
       else return false
       return true
     })
     return () => sub.remove()
-  }, [side, scan, symbol, tab])
+  }, [side, symbol, tab])
   const { refetch } = q
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -71,9 +72,10 @@ export default function Index() {
     })
     return () => sub.remove()
   }, [refetch])
+  const [limit, setLimit] = useState(20)
   const rows = assets.filter(
     (a) =>
-      (!saved || favorites.includes(a.symbol)) &&
+      (filter === 0 ? supported(a.symbol) : filter === 1 || favorites.includes(a.symbol)) &&
       (a.name + ' ' + a.symbol).toLowerCase().includes(search.trim().toLowerCase()),
   )
   const refresh = <RefreshControl refreshing={q.isRefetching} onRefresh={() => void q.refetch()} />
@@ -98,12 +100,13 @@ export default function Index() {
           press={toggle}
         />
       </View>
-      {verified && <Text style={{ color: green, fontWeight: '600' }}>QR matched the verified mint</Text>}
       <View style={s.row}>
         <Logo asset={asset} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>{asset.name}</Text>
-          <Text style={s.sub}>xStock · Solana</Text>
+          <Text style={s.sub}>
+            {asset.kind === 'etf' ? 'ETF' : asset.kind === 'stock' ? 'Stock' : 'xStock'} · Solana
+          </Text>
         </View>
       </View>
       <View style={s.spread}>
@@ -120,7 +123,11 @@ export default function Index() {
         </Text>
       )}
       {error}
-      <Chart symbol={symbol} />
+      {supported(symbol) ? (
+        <Chart symbol={symbol} />
+      ) : (
+        <Text style={s.sub}>Catalog only · Live data and trading are unavailable for this asset.</Text>
+      )}
       <Source />
       <View style={s.panel}>
         <Text style={s.title}>Verified mint</Text>
@@ -129,7 +136,7 @@ export default function Index() {
         </Text>
         <Text style={s.sub}>Token-2022 · 8 decimals · Scaled amounts</Text>
       </View>
-      {!account && <Wallet />}
+      {supported(symbol) && !account && <Wallet />}
       <Text style={s.sub}>
         Tokenized exposure carries issuer and liquidity risk. Check your eligibility before trading. Route prices may
         differ from the chart.
@@ -145,7 +152,6 @@ export default function Index() {
     >
       <View style={s.spread}>
         <SvgXml xml={wordmark} width={116} height={28} />
-        <Icon name="qr-code-outline" label="Scan mint QR" press={() => setScan(true)} />
       </View>
       <View style={s.spread}>
         <Text style={s.h1}>Markets</Text>
@@ -163,7 +169,7 @@ export default function Index() {
         <Ionicons name="search-outline" size={21} color={grey} />
         <TextInput
           accessibilityLabel="Search assets"
-          placeholder="Search xStocks and ETFs"
+          placeholder={filter === 0 ? 'Search live markets' : 'Search xStocks and ETFs'}
           placeholderTextColor={grey}
           autoCorrect={false}
           value={search}
@@ -174,27 +180,29 @@ export default function Index() {
       </View>
       <View style={s.spread}>
         <View style={s.row}>
-          {['All assets', 'Watchlist'].map((name, i) => (
+          {['Live', 'Discover', 'Watchlist'].map((name, i) => (
             <Pressable
               key={name}
-              onPress={() => setSaved(!!i)}
+              onPress={() => {
+                setFilter(i)
+                setLimit(20)
+              }}
               style={{
                 paddingHorizontal: 13,
                 paddingVertical: 12,
                 borderRadius: 24,
-                backgroundColor: saved === !!i ? navy : 'white',
+                backgroundColor: filter === i ? navy : 'white',
               }}
             >
-              <Text style={{ fontWeight: '600', color: saved === !!i ? 'white' : navy }}>{name}</Text>
+              <Text style={{ fontWeight: '600', color: filter === i ? 'white' : navy }}>{name}</Text>
             </Pressable>
           ))}
         </View>
-        <Text style={s.sub}>Price / 24h</Text>
       </View>
       {error}
       {q.isLoading && <ActivityIndicator color={navy} />}
       <View style={[s.panel, { paddingVertical: 2, gap: 0 }]}>
-        {rows.map((a, i) => (
+        {rows.slice(0, limit).map((a, i) => (
           <Pressable
             key={a.symbol}
             accessibilityRole="button"
@@ -215,14 +223,25 @@ export default function Index() {
               </Text>
             </View>
             <View style={{ gap: 3, alignItems: 'flex-end' }}>
-              <Text style={[s.title, s.numbers]}>{usd(a.price)}</Text>
-              {a.price !== null && stale(a) ? <Text style={{ color: red }}>Stale</Text> : <Badge change={a.change} />}
+              <Text style={[s.title, s.numbers]}>{supported(a.symbol) ? usd(a.price) : 'Catalog'}</Text>
+              {!supported(a.symbol) ? (
+                <Text style={s.sub}>View mint</Text>
+              ) : a.price !== null && stale(a) ? (
+                <Text style={{ color: red }}>Stale</Text>
+              ) : (
+                <Badge change={a.change} />
+              )}
             </View>
           </Pressable>
         ))}
+        {rows.length > limit && (
+          <Pressable style={s.row} onPress={() => setLimit(limit + 20)}>
+            <Text style={[s.title, { paddingVertical: 16 }]}>Show more · {rows.length - limit} remaining</Text>
+          </Pressable>
+        )}
         {!rows.length && (
           <Text style={[s.sub, { paddingVertical: 22 }]}>
-            {saved && !favorites.length ? 'Star an asset to save it on this device.' : 'No matching assets.'}
+            {filter === 2 && !favorites.length ? 'Star an asset to save it on this device.' : 'No matching assets.'}
           </Text>
         )}
       </View>
@@ -245,37 +264,38 @@ export default function Index() {
       <View style={s.panel}>
         <Text style={s.title}>Data and privacy</Text>
         <Text style={s.sub}>
-          DeBro sends your public address to its API for balances and order checks. Your watchlist stays here. Camera
-          frames stay on this device.
+          MWA connects your wallet only. DeBro account sign-in is unavailable in this build. DeBro sends your public
+          address to its API for balances and order checks. Your watchlist stays here. Public prices and charts are
+          cached on this device.
         </Text>
-        <Text style={s.sub}>DeBro 1.0 · Jupiter swaps · CoinGecko markets</Text>
+        <Text style={s.sub}>DeBro 1.1 · Jupiter swaps · CoinGecko markets</Text>
         <Source />
       </View>
     </ScrollView>
   )
   return (
     <SafeAreaView style={[s.page, { paddingTop: 8 }]}>
-      {scan ? (
-        <Scanner close={() => setScan(false)} open={open} />
-      ) : asset ? (
+      {asset ? (
         side ? (
           <Trade key={account?.address ?? 'guest'} symbol={symbol} side={side} onClose={() => trade(null)} />
         ) : (
           <>
             {detail}
-            <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
-              {(['buy', 'sell'] as const).map((t) => (
-                <Pressable
-                  key={t}
-                  style={[s.action, { flex: 1, backgroundColor: t === 'buy' ? green : red }]}
-                  onPress={() => trade(t)}
-                >
-                  <Text style={s.label}>
-                    {t === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
+            {supported(symbol) && (
+              <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
+                {(['buy', 'sell'] as const).map((t) => (
+                  <Pressable
+                    key={t}
+                    style={[s.action, { flex: 1, backgroundColor: t === 'buy' ? green : red }]}
+                    onPress={() => trade(t)}
+                  >
+                    <Text style={s.label}>
+                      {t === 'buy' ? 'Buy' : 'Sell'} {asset.symbol}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </>
         )
       ) : (

@@ -15,8 +15,8 @@ const mint = {
 }
 
 test('catalog is unique, valid and fixed to supported mainnet programs', () => {
-  assert.equal(assets.length, 16)
-  for (const field of ['id','mint','symbol']) assert.equal(new Set(assets.map(a => a[field])).size, assets.length)
+  assert.equal(assets.length, 6)
+  for (const field of ['id','mint','symbol']) assert.equal(new Set(assets.map(a => a[field])).size, 6)
   for (const a of assets) {
     assert.equal(walletKey(a.mint).toBase58(), a.mint)
     assert.equal(a.decimals, a.symbol === 'USDC' ? 6 : 8)
@@ -64,7 +64,7 @@ test('fresh confirmed ATA is spendable, frozen is held, stale clock and missing 
   const token = {executable:false,owner:asset.program,data:{parsed:{type:'account',info:{
     owner:wallet,mint:asset.mint,state:'initialized',tokenAmount:{amount:'200000000',decimals:8}
   }}}}
-  const value = [sys,null,mint,...Array(assets.length - 1).fill(null),token,...Array(assets.length - 1).fill(null)]
+  const value = [sys,null,mint,...Array(5).fill(null),token,...Array(5).fill(null)]
   t.mock.method(globalThis,'fetch',async () => Response.json({id:1,jsonrpc:'2.0',result:{context:{slot},value}}))
   const current = await portfolio(wallet)
   assert.equal(current.balances[0].spendableAtoms, '200000000')

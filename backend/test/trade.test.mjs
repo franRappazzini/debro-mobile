@@ -126,7 +126,7 @@ test('upstream no route and rate limits stay sanitized and do not auto-retry', a
   const handler = post('order', () => quote(input.mint, output.mint, '10000'))
   for (const expected of [502,429]) {
     const response = { setHeader(){}, status(code){ this.code = code; return this }, json(body){ this.body = body } }
-    await handler({ method:'POST', headers:{'content-type':'application/json'}, url:'/api/order', body:{wallet:input.mint,symbol:'AAPLx',side:'buy',amount:'1'} }, response)
+    await handler({ method:'POST', headers:{'content-type':'application/json'}, url:'/api/order', body:{} }, response)
     assert.equal(response.code, expected)
     assert.equal(response.body.submitted, false)
     assert(!response.body.error.includes('provider details'))

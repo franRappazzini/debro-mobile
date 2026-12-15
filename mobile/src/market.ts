@@ -1,11 +1,33 @@
+import { createMMKV } from 'react-native-mmkv'
 import catalog from './catalog.json'
-export type Asset = (typeof catalog)[number] & {
-  image: string | null
-  price: number | null
-  change: number | null
-  updatedAt: number | null
+import { empty, normalize, type Asset } from './marketData'
+export { stale } from './marketData'
+export type { Asset } from './marketData'
+const symbols = ['AAPLx', 'NVDAx', 'TSLAx', 'SPYx', 'QQQx']
+export const supported = (symbol: string) => symbols.includes(symbol)
+export const live = symbols.map((symbol) => catalog.find((a) => a.symbol === symbol)!)
+export const fallback = [...live, ...catalog.filter((a) => !supported(a.symbol))].map(empty)
+const cache = createMMKV({ id: 'debro.public.mainnet.v1' })
+function restore<T>(key: string, validate: (data: unknown) => T): T | undefined {
+  try {
+    const raw = cache.getString(key)
+    if (!raw) return
+    const { at, data } = JSON.parse(raw)
+    if (Number.isSafeInteger(at) && at <= Date.now() && Date.now() - at < 86400000) return validate(data)
+  } catch {
+    /* Ignore corrupt cache entries. */
+  }
 }
-export const fallback: Asset[] = catalog.map((a) => ({ ...a, price: null, image: null, change: null, updatedAt: null }))
+function save(key: string, data: unknown) {
+  try {
+    cache.set(key, JSON.stringify({ at: Date.now(), data }))
+  } catch {
+    /* Live results remain usable. */
+  }
+}
+const validateMarkets = (data: unknown) => normalize(data, fallback, Date.now())
+export const cachedMarkets = () => restore('markets', validateMarkets)
+
 export const origin = 'https://debro-mobile-api.vercel.app'
 export async function read(path: string) {
   const controller = new AbortController()
@@ -21,30 +43,19 @@ export async function read(path: string) {
 }
 export async function markets(): Promise<Asset[]> {
   const { assets } = await read('markets')
-  if (!Array.isArray(assets) || assets.length !== catalog.length) throw Error('Invalid catalog')
-  return catalog.map((a) => {
-    const row = assets.find((r) => r.symbol === a.symbol && r.mint === a.mint)
-    if (!row) throw Error('Unverified mint')
-    const updatedAt =
-      Number.isSafeInteger(row.updatedAt) && row.updatedAt > 0 && row.updatedAt <= Date.now() + 60000
-        ? row.updatedAt
-        : null
-    const price = updatedAt && Number.isFinite(row.price) && row.price > 0 ? row.price : null
-    return {
-      ...a,
-      updatedAt,
-      price,
-      change: price && Number.isFinite(row.change) ? row.change : null,
-      image:
-        typeof row.image === 'string' && /^https:\/\/(coin-images|assets)\.coingecko\.com\//.test(row.image)
-          ? row.image
-          : null,
-    }
-  })
+  const result = validateMarkets(assets)
+  save('markets', assets)
+  return result
 }
 export type Point = [number, number]
 export async function history(symbol: string, days: number): Promise<Point[]> {
   const { prices } = await read('history?symbol=' + encodeURIComponent(symbol) + '&days=' + days)
+  const result = validateHistory(prices)
+  save(symbol + ':' + days, result)
+  return result
+}
+export const cachedHistory = (symbol: string, days: number) => restore(symbol + ':' + days, validateHistory)
+function validateHistory(prices: unknown): Point[] {
   if (
     !Array.isArray(prices) ||
     prices.length < 2 ||
@@ -64,4 +75,16 @@ export async function history(symbol: string, days: number): Promise<Point[]> {
 }
 export const usd = (n: number | null) =>
   n === null ? 'Unavailable' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n)
-export const stale = (a: Asset) => !a.updatedAt || Date.now() - a.updatedAt > 600000
+export const stamp = (time: number) =>
+  new Date(time).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+export const clock = (time: number) =>
+  new Date(time).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+export const compact = (n: number | null) =>
+  n === null
+    ? 'Unavailable'
+    : new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        notation: 'compact',
+        maximumFractionDigits: 2,
+      }).format(n)

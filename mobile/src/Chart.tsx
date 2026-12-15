@@ -2,12 +2,18 @@ import { useState } from 'react'
 import { ActivityIndicator, Pressable, Text, View } from 'react-native'
 import { useQuery } from '@tanstack/react-query'
 import Svg, { Path, Line, Defs, LinearGradient, Stop, Circle } from 'react-native-svg'
-import { history, usd, type Point } from './market'
+import { cachedHistory, history, usd, type Point } from './market'
 import { s, navy, grey, green, red, bg } from './components'
 
 export default function Chart({ symbol }: { symbol: string }) {
   const [range, setRange] = useState(7)
-  const q = useQuery({ queryKey: ['history', symbol, range], queryFn: () => history(symbol, range), staleTime: 120000 })
+  const q = useQuery({
+    queryKey: ['history', symbol, range],
+    queryFn: () => history(symbol, range),
+    initialData: () => cachedHistory(symbol, range),
+    initialDataUpdatedAt: 0,
+    staleTime: 120000,
+  })
   return (
     <View style={s.panel}>
       <View style={s.spread}>
@@ -29,6 +35,7 @@ export default function Chart({ symbol }: { symbol: string }) {
           ))}
         </View>
       </View>
+      {q.data && q.isError && <Text style={{ color: red }}>Saved history · Refresh failed</Text>}
       {q.isLoading ? (
         <ActivityIndicator color={navy} style={{ height: 180 }} />
       ) : q.data ? (

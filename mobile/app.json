@@ -8,7 +8,8 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE"
       ],
-      "allowBackup": false
+      "allowBackup": false,
+      "versionCode": 2
     },
     "experiments": {
       "reactCompiler": true,
@@ -27,17 +28,12 @@
           "backgroundColor": "#141B3D"
         }
       ],
-      [
-        "expo-camera",
-        {
-          "recordAudioAndroid": false
-        }
-      ],
       "expo-font"
     ],
     "scheme": "debro-mobile",
     "slug": "debro-mobile",
     "userInterfaceStyle": "light",
-    "version": "1.0.0"
+    "version": "1.1.0",
+    "backgroundColor": "#F0F0F2"
   }
 }

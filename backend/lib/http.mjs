@@ -13,9 +13,7 @@ export function limit(req, scope, max) {
   }
   const key = scope + '/' + String(req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown').slice(0, 64)
   const hits = counts.get(key) || 0
-  const total = counts.get(scope) || 0
-  if (hits >= max || total >= max * 20 || (!hits && counts.size >= 4096)) fail(429, 'Rate limited')
-  counts.set(scope, total + 1)
+  if (hits >= max || (!hits && counts.size >= 4096)) fail(429, 'Rate limited')
   counts.set(key, hits + 1)
 }
 
@@ -40,7 +38,7 @@ export function route(name, keys, handle) {
     res.setHeader('Cache-Control', 'private, no-store')
     try {
       if (req.method !== 'GET') fail(405, 'GET required')
-      limit(req, name, name === 'portfolio' ? 15 : name === 'status' ? 30 : 60)
+      limit(req, name, name === 'portfolio' ? 15 : 60)
       if (req.url.length > 256) fail(400, 'Invalid request')
       const params = new URL(req.url, 'https://localhost').searchParams
       if (params.size !== keys.length || !keys.every(k => params.getAll(k).length === 1)) fail(400, 'Invalid query')

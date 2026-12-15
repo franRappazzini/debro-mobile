@@ -387,7 +387,17 @@ function Ticket({ symbol, side, onClose }: Props) {
             ) : (
               <>
                 {button(quote ? 'Refresh estimate' : 'Get estimate', () => load(false), !valid, !!quote)}
-                {button('Review live order', () => load(true), !valid, !quote)}
+                <Text style={s.note}>Estimates only. To review and place a new order, sign in on DeBro Web.</Text>
+                {button(
+                  'Open DeBro Web',
+                  () => {
+                    void Linking.openURL('https://app.debro.finance').catch(() =>
+                      setNotice('Could not open DeBro Web.'),
+                    )
+                  },
+                  false,
+                  true,
+                )}
               </>
             )}
             {order && button('Cancel review', reset, false, true)}
