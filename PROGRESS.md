@@ -159,3 +159,15 @@ Remaining Owner acceptance:
 1. Funded wallet: complete one minimum buy and one sell (Review -> wallet approve -> submit), comparing wallet, debit, minimum proceeds, fee, expiry and slippage, then reconcile server balances and history. No real-money transaction was submitted in this run.
 2. Owner-managed Vercel variables and trading flag are unchanged; mainnet trading still requires explicit approval.
 3. Confirm `Detailed history` on the integration host once its data source is configured, if that view is in scope.
+
+## 1.6.1 hotfix: Phantom external signing
+
+Owner reached Review Order with Phantom, signed, and Android rejected the result with `Wallet changed the transaction or returned an invalid signature.` Root cause: `signVerified` and `signManaged` in `mobile/src/tradeSigning.ts` enforced message/byte equality against the reviewed packet, but Phantom legitimately appends safety instructions (Lighthouse assertions). This mirrors `debro-app` PR #269, commit `ba65ed60eb5a1338f70242f8cbede63c31208f65`, which relaxed `lib/transactions/privy-signing.mts` only for `executionMode === "build"`.
+
+Fix in source commit `0b29e24`: `signVerified` and `signManaged` take an `executionMode` (`managed` default). Managed keeps every existing check unchanged. Build keeps all pre-signing checks (packet format, wallet slot zeroed, expected signers/fee payer, SHA-256 message commitment, caller commitment/expiry/mode), normalizes the complete MWA packet (canonical v0, <=1232 bytes), requires a valid Ed25519 wallet signature over the returned message and no new or changed non-wallet signature slot, and returns the complete packet. `ManagedTrade` passes `build` only when the bound review says so, and the packet still goes to the existing `submit` operation; the backend's `authorizeExternalPacket` remains the authority for permitted modifications, permissions and effects. Mobile never broadcasts.
+
+Regression test mirrors PR #269: a Lighthouse account plus two 17-byte assertion instructions (+74 bytes), signed by the wallet. It asserts strict mode rejects, build mode returns the exact packet, and build mode still rejects a wallet slot that did not sign the returned message. `signManaged` build forwarding is covered in `tests/shared.test.mjs`.
+
+Verification: `npx tsc --noEmit` pass, `npx expo lint` pass, `npm test` 38/38 pass. `source .local/env && ./scripts/release.sh` -> Gradle BUILD SUCCESSFUL in 2m 11s, v2/v3 signatures verified, certificate SHA-256 `a6cad0c07b90868eca2dfded7cd14c3b76c36ccaf79d830d98fce5bd1620a062` unchanged from 1.6.0. Artifact `artifacts/DeBro-1.6.1-arm64.apk`, SHA-256 `b58558a724d34da9fb13fc6333cf87a2e4f587c09beb4afd2e91008591483ad4`, `versionCode=11 versionName=1.6.1`. The APK installed and cold-started on emulator-5554 with no fatal or React Native error.
+
+Remaining Owner acceptance: retry one minimum Phantom buy or sell (Review -> Phantom approve), confirm the backend accepts the modified packet and the order finalizes, then reconcile wallet, balances and history. No real-money transaction was submitted in this run.
