@@ -130,4 +130,11 @@ test('disposable offline message verifies original wire and rejects modified byt
     }),
   )
   await assert.rejects(signManaged({ ...packet, messageCommitment: scope }, wallet, sign))
+  // A wallet-added safety instruction changes the message; build mode forwards
+  // it for server authorization while the default managed path stays strict.
+  const changed = Buffer.from(message)
+  changed[40] ^= 1
+  const appended = Buffer.concat([Buffer.from([1]), ed25519.sign(changed, secret), changed])
+  assert.equal(await signManaged(packet, wallet, async () => appended, 'build'), appended.toString('base64'))
+  await assert.rejects(signManaged(packet, wallet, async () => appended))
 })

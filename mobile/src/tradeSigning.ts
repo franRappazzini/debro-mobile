@@ -40,6 +40,39 @@ export function signedTransactionBytes(value: unknown) {
   throw new WalletNotice('Wallet returned no signed transaction. Nothing was submitted.')
 }
 
+// External build wallets may append safety instructions (for example
+// Lighthouse assertions), so the returned message may legitimately differ from
+// the reviewed one. Normalize the complete packet and require a valid wallet
+// signature over what was actually returned, with no unexpected co-signer;
+// the backend's authorizeExternalPacket re-verifies permitted modifications,
+// account permissions and effects before it can broadcast.
+function walletSignedPacket(bytes: Uint8Array, wallet: string, original?: Uint8Array) {
+  if (bytes.length > 1232) throw new WalletNotice('Wallet returned an oversized transaction.')
+  const packet = getTransactionDecoder().decode(bytes)
+  if (getBase64Decoder().decode(getTransactionEncoder().encode(packet)) !== getBase64Decoder().decode(bytes))
+    throw new WalletNotice('Wallet returned a malformed transaction.')
+  const prior = original ? getTransactionDecoder().decode(original).signatures : undefined
+  const signature = packet.signatures[address(wallet)]
+  const unexpected = Object.entries(packet.signatures).some(([key, value]) => {
+    if (key === wallet) return false
+    const now = value ? new Uint8Array(value) : new Uint8Array()
+    if (!now.some(Boolean)) return false
+    const before = prior?.[address(key)]
+    return !before || now.some((byte, index) => byte !== new Uint8Array(before)[index])
+  })
+  if (
+    !signature ||
+    unexpected ||
+    !ed25519.verify(
+      new Uint8Array(signature),
+      new Uint8Array(packet.messageBytes),
+      new Uint8Array(getAddressEncoder().encode(address(wallet))),
+    )
+  )
+    throw new WalletNotice('Wallet returned an invalid signature. Nothing was submitted.')
+  return packet
+}
+
 function alreadyDecoded(value: object) {
   const tx = value as { messageBytes?: unknown; signatures?: unknown }
   return (
@@ -83,8 +116,15 @@ export function decodeUnsigned(transaction: string, wallet: string) {
   return tx
 }
 
-// No RPC submission here. Only the original, reviewed message may leave this boundary.
-export async function signVerified(transaction: string, wallet: string, signTransactions: SignTransactions) {
+// No RPC submission here. In managed mode only the original, reviewed message
+// may leave this boundary; in build mode the complete wallet packet is
+// forwarded for server-side authorization.
+export async function signVerified(
+  transaction: string,
+  wallet: string,
+  signTransactions: SignTransactions,
+  executionMode: 'managed' | 'build' = 'managed',
+) {
   const unsigned = decodeUnsigned(transaction, wallet)
   let signed
   try {
@@ -100,6 +140,14 @@ export async function signVerified(transaction: string, wallet: string, signTran
   const slot = keys.indexOf(wallet)
   const header = 1 + keys.length * 64
   const signature = signed.signatures[address(wallet)]
+  if (executionMode === 'build') {
+    const packet = walletSignedPacket(new Uint8Array(wire), wallet, new Uint8Array(original))
+    const approved = packet.signatures[address(wallet)]!
+    return {
+      signedTransaction: getBase64Decoder().decode(getTransactionEncoder().encode(packet)),
+      signature: getBase58Decoder().decode(approved),
+    }
+  }
   if (
     !signature ||
     Object.keys(signed.signatures).length !== keys.length ||
@@ -122,6 +170,8 @@ export async function signVerified(transaction: string, wallet: string, signTran
 }
 
 // Embedded providers may co-sign a sponsored packet. Only our slot may change.
+// In build mode the external wallet's complete packet is normalized and
+// forwarded; the backend authorizes it before dispatch.
 export async function signManaged(
   packet: {
     transaction: string
@@ -130,6 +180,7 @@ export async function signManaged(
   },
   wallet: string,
   sign: (wire: Uint8Array) => Promise<Uint8Array>,
+  executionMode: 'managed' | 'build' = 'managed',
 ) {
   const raw = new Uint8Array(getBase64Encoder().encode(packet.transaction))
   const count = raw[0],
@@ -154,6 +205,10 @@ export async function signManaged(
   if (Array.from(new Uint8Array(digest), (n) => n.toString(16).padStart(2, '0')).join('') !== packet.messageCommitment)
     throw new WalletNotice('Signing packet changed after review. Nothing was submitted.')
   const signed = await sign(raw.slice())
+  if (executionMode === 'build') {
+    const packet = walletSignedPacket(signed, wallet, raw)
+    return getBase64Decoder().decode(getTransactionEncoder().encode(packet))
+  }
   if (
     signed.length !== raw.length ||
     signed.some((b, i) => (i < offset || i >= offset + 64) && b !== raw[i])

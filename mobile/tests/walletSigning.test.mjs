@@ -38,6 +38,38 @@ test('embedded provider results accept raw bytes and base64 strings only', () =>
     assert.throws(() => signedTransactionBytes(value), WalletNotice)
 })
 
+test('Phantom Lighthouse assertions are forwarded in build mode and stay strict in managed mode', async () => {
+  // Mirrors debro-app PR #269: Phantom appends a Lighthouse account and two
+  // 17-byte assertion instructions, growing the message by exactly 74 bytes.
+  const blockhash = new Uint8Array(32)
+  const lighthouse = new Uint8Array(32).fill(9)
+  const assertion = [1, 1, 0, 17, ...new Uint8Array(17)]
+  const phantomMessage = Uint8Array.from([
+    128, 1, 0, 0, 2, ...publicKey, ...lighthouse,
+    ...blockhash, 2, ...assertion, ...assertion, 0,
+  ])
+  assert.equal(phantomMessage.length - message.length, 74)
+  const phantomSignature = ed25519.sign(phantomMessage, secret)
+  const phantomSigned = Uint8Array.from([1, ...phantomSignature, ...phantomMessage])
+  const phantomWallet = async () => ({ signed_payloads: [base64(phantomSigned)] })
+
+  await assert.rejects(signVerified(base64(unsigned), wallet, phantomWallet), WalletNotice)
+  const result = await signVerified(base64(unsigned), wallet, phantomWallet, 'build')
+  assert.equal(result.signedTransaction, base64(phantomSigned))
+  assert.equal(result.signature, getBase58Decoder().decode(phantomSignature))
+
+  // Build mode still rejects a wallet slot that does not sign the returned message.
+  await assert.rejects(
+    signVerified(
+      base64(unsigned),
+      wallet,
+      async () => ({ signed_payloads: [base64(Uint8Array.from([1, ...signature, ...phantomMessage]))] }),
+      'build',
+    ),
+    WalletNotice,
+  )
+})
+
 test('signed transactions round-trip exactly and reject malformed bytes', () => {
   const tx = decodeSignedTransaction(base64(signed))
   assert.deepEqual(tx.signatures[wallet], signature)

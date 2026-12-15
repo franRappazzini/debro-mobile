@@ -182,24 +182,34 @@ export default function ManagedTrade({
       ensure()
       if (packet.commitment !== commitment || packet.executionMode !== mode || !(packet.expiresAt >= expires))
         throw new TradeNotice('Order changed on the server. Nothing was submitted. Review again.')
-      const signedTransaction = await signManaged(packet, wallet, async (bytes) => {
-        ensure()
-        if (mode === 'build') {
-          const r = await signVerified(getBase64Decoder().decode(bytes), wallet, mwa.signTransactions)
-          return new Uint8Array(getBase64Encoder().encode(r.signedTransaction))
-        }
-        let result
-        try {
-          const provider = await signer!.getProvider()
+      const signedTransaction = await signManaged(
+        packet,
+        wallet,
+        async (bytes) => {
           ensure()
-          result = await provider.request({ method: 'signTransaction', params: { transaction: bytes } })
-        } catch (error) {
-          if (error instanceof TradeNotice || error instanceof WalletNotice) throw error
-          throw new WalletNotice('Embedded wallet cancelled or unavailable. Nothing was submitted.')
-        }
-        ensure()
-        return signedTransactionBytes(result)
-      })
+          if (mode === 'build') {
+            const r = await signVerified(
+              getBase64Decoder().decode(bytes),
+              wallet,
+              mwa.signTransactions,
+              'build',
+            )
+            return new Uint8Array(getBase64Encoder().encode(r.signedTransaction))
+          }
+          let result
+          try {
+            const provider = await signer!.getProvider()
+            ensure()
+            result = await provider.request({ method: 'signTransaction', params: { transaction: bytes } })
+          } catch (error) {
+            if (error instanceof TradeNotice || error instanceof WalletNotice) throw error
+            throw new WalletNotice('Embedded wallet cancelled or unavailable. Nothing was submitted.')
+          }
+          ensure()
+          return signedTransactionBytes(result)
+        },
+        mode === 'build' ? 'build' : 'managed',
+      )
       ensure()
       submissionStarted = true
       const response = await op('submit', { operationId, commitment, signedTransaction })
