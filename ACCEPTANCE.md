@@ -1,17 +1,13 @@
-# Android acceptance
+# Android 1.2.0 acceptance
 
-See [release evidence](PROGRESS.md) for tested commits and artifacts. Tests apply to guest mode unless stated.
+See [release details and owner steps](PROGRESS.md#12-integration). Previous release evidence is historical.
 
 | Area | Result | Scope |
 |---|---|---|
-| Mobile checks | PASS | TypeScript, Expo lint, 11 tests including mint, identity, expiry, association, exact position strings, P&L, estimates and transaction guards |
-| API | PASS | 14 tests and deployed read checks including both unsigned directions and insufficient balance refusals |
-| Shared service | BLOCKED | No authenticated production response. Session, association, holdings, indicative price and P&L contracts tested with fixtures only |
-| Privy | BLOCKED | Requires existing Privy app and Android client configuration in README. Session persistence, email login, switching and logout require live acceptance |
-| Execution | DISABLED | Guest estimates only. No funded order, signature or settlement tested. Use DeBro Web separately |
-| Coverage | PARTIAL | 108 bundled verified listings, five live guest markets. No native ledger history, embedded signing, wallet linking, transfers, full allocation or research |
-| Distribution | OWNER | Review licenses, dependencies, eligibility and signing before any public release |
-| Release 1.1.1 | PASS | ARM64 code 3, matching certificate, v2 and v3 verified, in-place update and cold starts without Metro. No capture permission in packaged manifest |
-| Android guest | PASS | Live markets, retained favorite, Discover search, detail chart, catalog-only MSFTx, external wallet connect, account switch, empty balances, signature check, disconnect, unsigned AAPLx buy |
-| Credential review | REVIEWED | Git and selected logs clear. APK scanner exited 1 on a parser header literal. Source map confirms jose browser key import guard. No key body detected |
-| Not run | OPEN | Offline restoration, physical device, funded balances, authenticated reads, end-to-end Privy, settlement |
+| Signed upgrade | PASS | Matching signing certificate, ARM64 code 4, in-place emulator install, cold start 767 ms |
+| Guest mode | PASS | Live markets, saved watchlist, configured login form, MWA connection and switch, refreshed empty balances |
+| Automated | PASS | Mobile 16, isolated guest backend 14, integration branch 37. Type checks and mobile lint passed |
+| Privy | OWNER VERIFIED ON 1.1.1 | Existing account and associated wallet with six positions. Signed-in 1.2.0 UI needs physical acceptance |
+| Shared data | CONTRACT TESTS | Bearer plus session scope, holdings, P&L, history, full market and quote adapters. No new live authenticated results |
+| Orders | BLOCKED | Isolated preview needs approved configuration and native access. Managed signing and review checks tested offline. No live submission |
+| Security | REVIEWED | Only parser prefix hit in APK. No PEM body. No changes to submitted web deployment |
