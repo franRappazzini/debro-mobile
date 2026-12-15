@@ -265,6 +265,8 @@ export const researchMetricLabels: Record<string, string> = {
 
 export const researchOverviewMetrics = ['revenue', 'netIncome', 'netMargin', 'dilutedEps'] as const
 export const researchIncomeMetrics = ['revenue', 'grossProfit', 'operatingIncome', 'netIncome', 'dilutedEps'] as const
+export const researchBalanceSheetMetrics = ['assets', 'liabilities', 'equity', 'currentAssets', 'currentLiabilities', 'cash', 'sharesOutstanding'] as const
+export const researchCashFlowMetrics = ['operatingCashFlow', 'capexPpe', 'fcfPpe', 'fcfMargin'] as const
 
 export function formatResearchDate(end: string) {
   const date = new Date(end + 'T00:00:00Z')

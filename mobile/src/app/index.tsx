@@ -29,6 +29,30 @@ import Trade from '../Trade'
 import { fallback, markets, stale, usd, supported, cachedMarkets } from '../market'
 import { navy, grey, red, green, s, Source, Logo, Badge, Icon } from '../components'
 import wordmark from '../wordmark'
+
+function ExpandableSection({
+  title,
+  children,
+  initiallyExpanded = false,
+}: {
+  title: string
+  children: React.ReactNode
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
+  return (
+    <View style={s.section}>
+      <Pressable onPress={() => setExpanded(!expanded)} style={s.sectionHeader} accessibilityRole="button">
+        <View style={s.sectionTitleRow}>
+          <Text style={s.sectionTitle}>{title}</Text>
+          <Text style={s.sectionChevron}>{expanded ? '▲' : '▼'}</Text>
+        </View>
+      </Pressable>
+      {expanded && <View style={s.sectionContent}>{children}</View>}
+    </View>
+  )
+}
+
 const storage = createMMKV({ id: 'debro.watch' })
 const tabs = ['Markets', 'Portfolio', 'Futures', 'Settings'] as const
 const icons = ['trending-up', 'wallet-outline', 'bar-chart-outline', 'settings-outline'] as const
@@ -152,15 +176,28 @@ export default function Index() {
 
       <Source />
       <CompanyResearch asset={asset} />
-      <View style={s.panel}>
-        <Text style={s.title}>Verified mint</Text>
-        <Text selectable style={s.sub}>
-          {asset.mint}
-        </Text>
-        <Text style={s.sub}>Token-2022 · 8 decimals · Scaled amounts</Text>
-      </View>
+      <ExpandableSection title="Token Information" initiallyExpanded={false}>
+        <View style={s.tokenInfo}>
+          <View style={s.tokenRow}>
+            <Text style={s.tokenLabel}>Verified mint</Text>
+            <Text selectable style={s.tokenValue}>{asset.mint}</Text>
+          </View>
+          <View style={s.tokenRow}>
+            <Text style={s.tokenLabel}>Standard</Text>
+            <Text style={s.tokenValue}>Token-2022</Text>
+          </View>
+          <View style={s.tokenRow}>
+            <Text style={s.tokenLabel}>Decimals</Text>
+            <Text style={s.tokenValue}>8</Text>
+          </View>
+          <View style={s.tokenRow}>
+            <Text style={s.tokenLabel}>Amounts</Text>
+            <Text style={s.tokenValue}>Scaled (raw atoms)</Text>
+          </View>
+        </View>
+      </ExpandableSection>
       {!session && supported(symbol) && !account && <Wallet />}
-      <Text style={s.sub}>
+      <Text style={s.disclaimer}>
         Tokenized exposure carries issuer and liquidity risk. Check your eligibility before trading. Route prices may
         differ from the chart.
       </Text>
@@ -296,7 +333,7 @@ export default function Index() {
         native ? (
           <>
             {detail}
-            {!!session?.wallet && side && (
+            {!!session?.wallet && !side && (
               <View style={[s.row, { paddingHorizontal: 18, paddingVertical: 10 }]}>
                 {(['buy', 'sell'] as const).map((t) => (
                   <Pressable

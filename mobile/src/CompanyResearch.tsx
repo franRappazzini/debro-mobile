@@ -4,12 +4,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useSession } from './session'
 import { integrationOrigin } from './platform'
 import {
-  formatResearchDate,
   formatResearchValue,
   latestPeriodPoints,
   latestSeriesPoint,
   parseResearch,
   periodLabel,
+  researchBalanceSheetMetrics,
+  researchCashFlowMetrics,
   researchIncomeMetrics,
   researchMetricLabels,
   researchOverviewMetrics,
@@ -17,7 +18,7 @@ import {
   type Research as ResearchData,
   type ResearchMode,
 } from './research'
-import { bg, navy, red, s } from './components'
+import { bg, navy, s } from './components'
 import type { Asset } from './market'
 
 const modeLabels: Record<ResearchMode, string> = { annual: 'Annual', quarterly: 'Quarterly', ttm: 'TTM' }
@@ -38,6 +39,116 @@ function Retry({ label, press, busy }: { label: string; press: () => void; busy?
     >
       <Text style={{ color: navy, fontWeight: '700' }}>{busy ? 'Refreshing…' : label}</Text>
     </Pressable>
+  )
+}
+
+function ExpandableSection({
+  title,
+  children,
+  initiallyExpanded = false,
+}: {
+  title: string
+  children: React.ReactNode
+  initiallyExpanded?: boolean
+}) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
+  return (
+    <View style={s.section}>
+      <Pressable onPress={() => setExpanded(!expanded)} style={s.sectionHeader} accessibilityRole="button">
+        <View style={s.sectionTitleRow}>
+          <Text style={s.sectionTitle}>{title}</Text>
+          <Text style={s.sectionChevron}>{expanded ? '▲' : '▼'}</Text>
+        </View>
+      </Pressable>
+      {expanded && <View style={s.sectionContent}>{children}</View>}
+    </View>
+  )
+}
+
+function MetricRow({ label, value, period }: { label: string; value: string; period?: string }) {
+  return (
+    <View style={[s.metricRow, { paddingVertical: 6 }]}>
+      <View style={{ flexShrink: 1, paddingRight: 8 }}>
+        <Text style={s.metricLabel}>{label}</Text>
+        {period && <Text style={s.metricPeriod}>{period}</Text>}
+      </View>
+      <Text style={s.metricValue}>{value}</Text>
+    </View>
+  )
+}
+
+function KeyMetricsGrid({ research, mode }: { research: ResearchData; mode: ResearchMode }) {
+  const latest = latestPeriodPoints(research, mode)
+  if (!latest) return null
+  return (
+    <View style={s.grid}>
+      {researchOverviewMetrics.map((metric) => {
+        const point = latest.points[metric]
+        return (
+          <View key={metric} style={s.gridItem}>
+            <Text style={s.gridLabel}>{researchMetricLabels[metric] ?? metric}</Text>
+            <Text style={s.gridValue}>{formatResearchValue(point)}</Text>
+            <Text style={s.gridPeriod}>{periodLabel(latest.period)}</Text>
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+function StatementRows({
+  research,
+  mode,
+  metrics,
+  title,
+}: {
+  research: ResearchData
+  mode: ResearchMode
+  metrics: readonly string[]
+  title: string
+}) {
+  const rows = metrics.map((metric) => ({
+    metric,
+    point: latestSeriesPoint(research, mode, metric),
+  }))
+  if (!rows.some((row) => row.point)) return null
+  return (
+    <ExpandableSection title={title} initiallyExpanded={false}>
+      {rows.map(({ metric, point }) => (
+        <MetricRow
+          key={metric}
+          label={researchMetricLabels[metric] ?? metric}
+          value={formatResearchValue(point)}
+          period={point ? periodLabel(point.period) : undefined}
+        />
+      ))}
+    </ExpandableSection>
+  )
+}
+
+function FilingsSection({ research }: { research: ResearchData }) {
+  if (research.filings.length === 0) return null
+  return (
+    <ExpandableSection title="SEC Filings" initiallyExpanded={false}>
+      {research.filings.slice(0, 10).map((filing) => (
+        <Pressable
+          key={filing.accession}
+          accessibilityRole="link"
+          accessibilityLabel={`Open ${filing.form} filed ${filing.filingDate} on SEC.gov`}
+          onPress={() => void Linking.openURL(filing.url).catch(() => undefined)}
+          style={s.filingRow}
+        >
+          <View style={s.filingInfo}>
+            <Text style={s.filingForm}>{filing.form}</Text>
+            <Text style={s.filingDate}>{filing.filingDate}</Text>
+          </View>
+          <Text style={s.filingLink}>Open on SEC.gov ↗</Text>
+        </Pressable>
+      ))}
+      {research.filingsStatus && !['available', 'stale'].includes(research.filingsStatus) && (
+        <Text style={s.sub}>SEC filings are being prepared.</Text>
+      )}
+    </ExpandableSection>
   )
 }
 
@@ -63,9 +174,11 @@ function Body({
     research.availableModes.length > 0
   return (
     <>
-      <Text style={s.title}>{research.issuerName ?? 'Issuer unavailable'}</Text>
-      {!!identity && <Text style={s.sub}>{identity}</Text>}
-      {research.stale && <Text style={{ color: red }}>Stale snapshot · Refresh before relying on this data.</Text>}
+      <View style={s.researchHeader}>
+        <Text style={s.researchTitle}>{research.issuerName ?? 'Issuer unavailable'}</Text>
+        {!!identity && <Text style={s.researchSubtitle}>{identity}</Text>}
+      </View>
+      {research.stale && <Text style={s.warning}>Stale snapshot · Refresh before relying on this data.</Text>}
       {!hasFundamentals ? (
         <>
           <Text style={s.sub}>{researchStatusMessage(research)}</Text>
@@ -73,7 +186,7 @@ function Body({
         </>
       ) : (
         <>
-          <View style={s.row}>
+          <View style={s.modeTabs}>
             {research.availableModes.map((candidate) => {
               const active = candidate === mode
               return (
@@ -94,87 +207,24 @@ function Body({
               )
             })}
           </View>
-          <KeyMetrics research={research} mode={mode} />
-          <IncomeRows research={research} mode={mode} />
+          <KeyMetricsGrid research={research} mode={mode} />
+          <StatementRows research={research} mode={mode} metrics={researchIncomeMetrics} title="Income Statement" />
+          <StatementRows research={research} mode={mode} metrics={researchBalanceSheetMetrics} title="Balance Sheet" />
+          <StatementRows research={research} mode={mode} metrics={researchCashFlowMetrics} title="Cash Flow" />
+          <FilingsSection research={research} />
+          {(research.asOf || research.fetchedAt) && (
+            <Text style={s.attribution}>
+              {[
+                research.asOf ? `Fiscal data as of ${research.asOf}` : null,
+                research.fetchedAt ? 'SEC EDGAR snapshot' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          )}
         </>
       )}
-      {research.filings.length > 0 && (
-        <View style={{ gap: 8 }}>
-          <Text style={s.title}>Recent SEC filings</Text>
-          {research.filings.slice(0, 5).map((filing) => (
-            <Pressable
-              key={filing.accession}
-              accessibilityRole="link"
-              accessibilityLabel={`Open ${filing.form} filed ${filing.filingDate} on SEC.gov`}
-              onPress={() => void Linking.openURL(filing.url).catch(() => undefined)}
-              style={{ paddingVertical: 8 }}
-            >
-              <Text style={s.title}>
-                {filing.form} · {filing.filingDate}
-              </Text>
-              <Text style={s.sub}>{filing.reportDate ? `Period ${filing.reportDate} · ` : ''}Open on SEC.gov ↗</Text>
-            </Pressable>
-          ))}
-        </View>
-      )}
-      {research.filingsStatus && !['available', 'stale'].includes(research.filingsStatus) && (
-        <Text style={s.sub}>SEC filings are being prepared.</Text>
-      )}
-      {(research.asOf || research.fetchedAt) && (
-        <Text style={s.sub}>
-          {[
-            research.asOf ? `Fiscal data as of ${research.asOf}` : null,
-            research.fetchedAt ? 'SEC EDGAR snapshot' : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-      )}
     </>
-  )
-}
-
-function KeyMetrics({ research, mode }: { research: ResearchData; mode: ResearchMode }) {
-  const latest = latestPeriodPoints(research, mode)
-  if (!latest) return null
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={s.title}>Key metrics</Text>
-      <Text style={s.sub}>
-        Latest period {periodLabel(latest.period)} · {formatResearchDate(latest.period.end)}
-      </Text>
-      {researchOverviewMetrics.map((metric) => {
-        const point = latest.points[metric]
-        return (
-          <View key={metric} style={[s.spread, { paddingVertical: 5 }]}>
-            <Text style={{ color: navy }}>{researchMetricLabels[metric] ?? metric}</Text>
-            <Text style={[s.title, s.numbers]}>{formatResearchValue(point)}</Text>
-          </View>
-        )
-      })}
-    </View>
-  )
-}
-
-function IncomeRows({ research, mode }: { research: ResearchData; mode: ResearchMode }) {
-  const rows = researchIncomeMetrics.map((metric) => ({
-    metric,
-    point: latestSeriesPoint(research, mode, metric),
-  }))
-  if (!rows.some((row) => row.point)) return null
-  return (
-    <View style={{ gap: 8 }}>
-      <Text style={s.title}>Income statement</Text>
-      {rows.map(({ metric, point }) => (
-        <View key={metric} style={[s.spread, { paddingVertical: 5 }]}>
-          <View style={{ flexShrink: 1, paddingRight: 8 }}>
-            <Text style={{ color: navy }}>{researchMetricLabels[metric] ?? metric}</Text>
-            {point && <Text style={s.sub}>{periodLabel(point.period)}</Text>}
-          </View>
-          <Text style={[s.title, s.numbers]}>{formatResearchValue(point)}</Text>
-        </View>
-      ))}
-    </View>
   )
 }
 
