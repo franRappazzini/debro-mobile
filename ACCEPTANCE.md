@@ -1,16 +1,15 @@
-# Android 1.5.1 acceptance
+# Android 1.5.2 acceptance
 
 | Area | Result | Evidence |
 |---|---|---|
-| Signed APK | PASS (install/cold start) | ARM64 1.5.1 code 8 from updated mobile main, v2/v3 signatures, certificate matches 1.5.0/1.4.0/1.3.0, SHA-256 `46c3a09729e4a65440e8d314aaf72a176fd167ffdc153c002593f2ba30e5b33b`; upgraded on emulator-5554; audit only known jose PKCS8 literal. See [PROGRESS.md](PROGRESS.md#151-polish-release) |
-| Static and regression checks | PASS | Mobile typecheck, lint, formatting and 21 tests; 14 guest API tests; 880 integration tests passed, 39 skipped |
-| Authenticated chart history | CONTRACT VERIFIED | Exact asset/mint/range validation and bounded positive points covered by mobile and integration tests. Preview returns JSON 401 without credentials |
-| Company Research | CONTRACT VERIFIED | Complete compact SEC schema including derived metric keys and `not_meaningful`; all 12 integration normalization fixtures parsed. Preview returns JSON 401 without credentials |
-| Native bottom sheet | COMPILED / STATIC REVIEW | Reanimated/Gesture Handler sheet wraps the existing unchanged review, sign and status flow; live wallet review not run |
-| Preview access | PASS | Isolated Preview internet reachable with Deployment Protection disabled per approved runbook; readiness `ledger-compatible`; auth/history/fundamentals return JSON 401 |
-| Portfolio UI | PASS | Holdings/History tabs, xStocks value separate from wallet value, improved holding rows with valuations/P&L, redesigned history list with logos, Buy/Sell labels, quantities, USD amounts, dates, dividers, expandable details with signature/explorer link |
-| Asset Detail UI | PASS | Company Research in key-metrics grid and expandable Income Statement/Balance Sheet/Cash Flow/SEC Filings, B/M notation, verified mint in collapsed Token Information, improved spacing/hierarchy/readability |
-| Live authenticated history and research | BLOCKED | Requires the Owner's existing Privy session on a device; no OTP requested and no owner credential used |
-| Mainnet transactions | NOT RUN | Trading flag remains false; funded Owner acceptance only |
+| Signed APK | PASS (install/cold start) | ARM64 1.5.2 code 9, v2/v3 signatures, certificate matches 1.5.1/1.5.0/1.4.0/1.3.0 (`CN=DeBro Mobile Hackathon`), SHA-256 `e653b131a2fce2a0610bbf8d218d2fd18160ebce56348cc0d34743b971ba66b4`; upgraded on emulator-5554, cold start 572 ms. See [PROGRESS.md](PROGRESS.md#152-corrective-release) |
+| Static and regression checks | PASS | Mobile typecheck, lint and 33 tests; integration typegen, typecheck and 4 targeted tests |
+| Portfolio render path | PASS (Android fixture runtime) | Loading, populated, empty, error, History, pagination and expanded details rendered with authenticated-shaped fixtures; no React Native error or fatal exception |
+| Wallet authentication | PARTIAL | MWA authorize, SIWS message, wallet signature and local Ed25519 verification pass on the signed APK; Privy answered `user_does_not_exist` for the unlinked Fake Wallet. Successful session needs the Owner's linked wallet/account |
+| Native trading | PARTIAL | Actual bottom sheet, review binding, embedded signing, packet/message verification, submit contract and finalized status verified on emulator with authenticated fixtures; external MWA transaction signing verified. Live mainnet order NOT RUN (trading disabled) |
+| Integration backend | PASS | `codex/mobile-integration` at `6dd6dc2` deployed at `https://debro-mobile-integration-8s7jgc2qz.vercel.app`; readiness `ledger-compatible`; JSON 401 without credentials |
+| Email login | PRESERVED | Code unchanged, form renders; no OTP requested |
+| Live authenticated history and research | BLOCKED | Requires the Owner's existing Privy session on a device |
+| Mainnet transactions | NOT RUN | Trading flag false; funded Owner acceptance only |
 
-[Activation and release evidence](PROGRESS.md#151-polish-release)
+[Activation and release evidence](PROGRESS.md#152-corrective-release)
