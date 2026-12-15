@@ -4,7 +4,7 @@ import catalog from './catalog.json' with { type: 'json' }
 const production = 'https://app.debro.finance'
 const target = process.env.EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN
 export const integrationOrigin =
-  target && target === 'https://debro-mobile-integration-m98l6olji.vercel.app' ? target : null
+  target && target === 'https://debro-mobile-integration-1vd8jw7ee.vercel.app' ? target : null
 export type Get = (path: string, body?: object) => Promise<any>
 // Sanitized failure details from the DeBro API. Only the closed error code,
 // reason and the server's already user-facing message are retained; never the

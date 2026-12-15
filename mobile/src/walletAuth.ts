@@ -76,8 +76,34 @@ export type WalletSignInInput = {
     selectedAccount: AuthorizedAccount
     authToken: string
   }) => Promise<void>
+  // Resolves once the app is foregrounded again; bounded by the caller.
+  foreground?: () => Promise<void>
+  timeoutMs?: number
 }
 export class WalletSignInError extends Error {}
+
+function stage(name: string, detail: Record<string, string | number | boolean> = {}) {
+  console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: name, ...detail }))
+}
+
+const defaultTimeoutMs = 120000
+
+async function bounded<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new WalletSignInError('Wallet did not respond in time. Reopen the wallet and try again.')),
+          ms,
+        )
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 function authorizationFailed(error: unknown) {
   const value = error as { name?: unknown; code?: unknown } | null
@@ -96,15 +122,18 @@ export async function signWalletMessage(input: WalletSignInInput, makeMessage: (
     const params = { identity: input.identity, chain: input.chain }
     const token = input.authToken()
     let auth
+    stage('authorize-request', { hasToken: !!token })
     try {
       auth = await wallet.authorize(token ? { ...params, auth_token: token } : params)
     } catch (error) {
       // Stale authorization is retried once without the token, like the SDK.
       if (!token || !authorizationFailed(error)) throw error
+      stage('authorize-stale-token-retry')
       auth = await wallet.authorize(params)
     }
     if (!auth || !Array.isArray(auth.accounts) || !auth.accounts.length || typeof auth.auth_token !== 'string')
       throw new WalletSignInError('Wallet returned no authorized account.')
+    stage('authorize-result', { accounts: auth.accounts.length })
     const accounts: AuthorizedAccount[] = auth.accounts.map((account) => {
       if (typeof account.address !== 'string') throw new WalletSignInError('Wallet returned an invalid account.')
       let decoded: Address
@@ -122,23 +151,33 @@ export async function signWalletMessage(input: WalletSignInInput, makeMessage: (
     const previous = input.selected()
     const selected = accounts.find((account) => account.addressBase64 === previous?.addressBase64) ?? accounts[0]
     await input.persist({ accounts, selectedAccount: selected, authToken: auth.auth_token })
+    stage('authorize-persisted', { matchedPrevious: selected.addressBase64 === previous?.addressBase64 })
     return selected
   }
-  let pinned: AuthorizedAccount | undefined = input.selected()
-  if (!pinned)
-    await input.transact(async (wallet) => {
-      pinned = await authorize(wallet)
-    })
+  async function session(name: string, callback: (wallet: RawWallet) => Promise<void>) {
+    // The wallet activity must have handed the foreground back before a new
+    // MWA session starts, otherwise the request can be delivered to no UI.
+    if (input.foreground) await input.foreground()
+    stage(name + '-session')
+    await bounded(input.transact(callback), input.timeoutMs ?? defaultTimeoutMs)
+    stage(name + '-done')
+  }
+  // Always pin from a fresh authorization: a cached selection may be stale
+  // after an account switch, and signing for it shows no signature request.
+  let pinned: AuthorizedAccount | undefined
+  await session('authorize', async (wallet) => {
+    pinned = await authorize(wallet)
+  })
   if (!pinned) throw new WalletSignInError('Wallet did not complete authorization.')
   const account = pinned
   const message = await makeMessage(account.address)
   const bytes = new TextEncoder().encode(message)
   let signature: Uint8Array | undefined
-  await input.transact(async (wallet) => {
+  await session('sign', async (wallet) => {
     const selected = await authorize(wallet)
     if (selected.addressBase64 !== account.addressBase64)
       throw new WalletSignInError('Wallet account changed. Reconnect with the intended account.')
-    console.info(JSON.stringify({ event: 'wallet_sign_request', messageLength: bytes.length }))
+    stage('sign-request', { messageLength: bytes.length })
     // The MWA proxy accepts raw message bytes and encodes them for the wallet.
     const signed = await wallet.signMessages({
       addresses: [account.addressBase64],
@@ -154,7 +193,7 @@ export async function signWalletMessage(input: WalletSignInInput, makeMessage: (
           ? encoded
           : undefined
     if (!payload) throw new WalletSignInError('Wallet returned no signature.')
-    console.info(JSON.stringify({ event: 'wallet_sign_response', payloadLength: payload.length }))
+    stage('sign-response', { payloadLength: payload.length })
     signature = verifySignedMessage(payload, bytes, account.address) ?? undefined
     if (!signature) throw new WalletSignInError('Wallet signature could not be verified.')
   })

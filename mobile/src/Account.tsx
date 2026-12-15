@@ -13,6 +13,7 @@ import {
   Text,
   View,
   ActivityIndicator,
+  AppState,
   Linking,
 } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -203,6 +204,23 @@ function Login() {
           authToken: () => store.$authToken.get(),
           selected: () => store.$selectedAccount.get(),
           persist: (auth) => store.persist(auth),
+          // MWA delivers a request only to a foregrounded dapp; wait for the
+          // wallet activity to hand control back, bounded so login cannot hang.
+          foreground: () =>
+            new Promise<void>((resolve) => {
+              if (AppState.currentState === 'active') return resolve()
+              let timer: ReturnType<typeof setTimeout>
+              const sub = AppState.addEventListener('change', (state) => {
+                if (state !== 'active') return
+                clearTimeout(timer)
+                sub.remove()
+                resolve()
+              })
+              timer = setTimeout(() => {
+                sub.remove()
+                resolve()
+              }, 15000)
+            }),
         },
         async (wallet) => {
           setSigner(wallet)
