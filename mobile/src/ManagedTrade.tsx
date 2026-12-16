@@ -32,6 +32,7 @@ type OperationView = {
   summary?: { direction?: string; input?: string; output?: string }
   signature: string | null
   uncertain: boolean
+  expiredUnsubmitted?: boolean
   providerMessage?: string
 }
 const settled = (status?: string) => !!status && ['finalized', 'failed', 'expired'].includes(status)
@@ -94,6 +95,8 @@ export default function ManagedTrade({
   const [now, tick] = useState(Date.now)
   const flight = useRef<AbortController | null>(null)
   const attempt = useRef('')
+  // Last legacy terminal operation already surfaced; never recover it twice.
+  const recovered = useRef('')
   useLayoutEffect(
     () => () => {
       flight.current?.abort()
@@ -163,6 +166,7 @@ export default function ManagedTrade({
         summary: r.summary && typeof r.summary === 'object' ? r.summary : undefined,
         signature,
         uncertain: r.uncertain === true,
+        expiredUnsubmitted: r.expiredUnsubmitted === true,
         providerMessage:
           typeof r.providerMessage === 'string' ? r.providerMessage.slice(0, 160) : undefined,
       })
@@ -276,10 +280,18 @@ export default function ManagedTrade({
       if (action === 'review') {
         const existing = await op('current', { assetId })
         if (typeof existing?.operationId === 'string') {
+          // A legacy terminal operation is only returned while the server still
+          // considers it blocking. Surface it once and never loop on the same id.
+          if (existing.expiredUnsubmitted === true && recovered.current === existing.operationId) return
+          recovered.current = existing.expiredUnsubmitted === true ? existing.operationId : ''
           result(existing)
           return
         }
         if (existing?.operationId !== null) throw new TradeNotice('Order state unavailable. Try again.')
+        // Authoritative evidence says nothing blocks: clear any stale terminal
+        // operation and its idempotency key, keeping amount, asset and side.
+        recovered.current = ''
+        if (operation && settled(operation.status)) resetOperation()
         attempt.current ||= Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
           n.toString(16).padStart(2, '0'),
         ).join('')
@@ -407,6 +419,9 @@ export default function ManagedTrade({
           ) : operation.status === 'failed' || operation.status === 'expired' ? (
             <>
               <Text style={s.title}>Order {operation.status}</Text>
+              {operation.expiredUnsubmitted && (
+                <Text style={s.sub}>This order expired before submission. No signature was sent.</Text>
+              )}
               {operation.providerMessage && <Text>{operation.providerMessage}</Text>}
               <Text style={s.sub}>
                 Reservations are settled by the server. Check your portfolio before starting another order.

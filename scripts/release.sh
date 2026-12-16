@@ -5,7 +5,7 @@ root=$PWD
 : "${ANDROID_HOME:?Set ANDROID_HOME to your SDK}"
 export NODE_ENV=production CI=1
 tools="$ANDROID_HOME/build-tools/37.0.0"
-apk="$root/artifacts/DeBro-1.6.5-arm64.apk"
+apk="$root/artifacts/DeBro-1.6.6-arm64.apk"
 gradle_flags=()
 mode=release
 case "${1:-}" in
