@@ -1,7 +1,7 @@
 import { compatibleMarketValuation } from './valuation'
 import { PrivyProvider, usePrivy, useLoginWithSiws } from '@privy-io/expo'
 import { useMobileWallet, fromUint8Array } from '@wallet-ui/react-native-kit'
-import { compatibleWalletSession, signWalletMessage, WalletSignInError, type RawWallet } from './walletAuth'
+import { compatibleWalletSession, verifySignedMessage, walletErrorDetail, WalletSignInError } from './walletAuth'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { SvgXml } from 'react-native-svg'
 import wordmark from './wordmark'
@@ -13,7 +13,6 @@ import {
   Text,
   View,
   ActivityIndicator,
-  AppState,
   Linking,
 } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -26,10 +25,6 @@ const appId = process.env.EXPO_PUBLIC_PRIVY_APP_ID
 const clientId = process.env.EXPO_PUBLIC_PRIVY_CLIENT_ID
 export const configured = !!appId && !!clientId
 class WalletLoginNotice extends Error {}
-function sanitizedCode(error: unknown) {
-  const code = (error as { code?: unknown } | null)?.code
-  return typeof code === 'string' && /^[a-z0-9_]{1,60}$/.test(code) ? code : ''
-}
 export function Identity({ children }: { children: ReactNode }) {
   return appId && clientId ? (
     <PrivyProvider appId={appId} clientId={clientId}>
@@ -150,13 +145,15 @@ export function LoginGate({ children }: { children: ReactNode }) {
   )
 }
 function Login() {
-  const { connectAnd, store, chain, identity } = useMobileWallet()
+  const { connect, signMessages, chain } = useMobileWallet()
   const { generateMessage, login } = useLoginWithSiws()
-  const [signer, setSigner] = useState('')
+  const [pinned, setPinned] = useState('')
   const [diagnostic, setDiagnostic] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
-  function reason(phase: string, error: unknown) {
+  function fail(phase: string, error: unknown) {
+    const detail = walletErrorDetail(error)
+    console.info(JSON.stringify({ event: 'wallet_login_failed', stage: phase, ...detail }))
     let base: string
     if (error instanceof WalletLoginNotice || error instanceof WalletSignInError) base = error.message
     else if (chain !== 'solana:mainnet') base = 'Switch your wallet to Solana mainnet and try again.'
@@ -180,89 +177,81 @@ function Login() {
         default:
           base = 'Wallet sign-in failed. Try again.'
       }
-    // Error codes are enum-like identifiers; never include raw messages,
-    // addresses, tokens or signatures in the diagnostic.
-    const code = sanitizedCode(error)
-    return code ? base + ' (' + code + ')' : base
+    const code = detail.code ?? (detail.name !== 'Error' ? detail.name : '')
+    setDiagnostic(code ? base + ' (' + code + ')' : base)
+    setError(true)
   }
-  async function walletLogin() {
+  async function connectWallet() {
     setBusy(true)
     setError(false)
     setDiagnostic('')
-    let phase = 'connect'
     try {
       if (chain !== 'solana:mainnet') throw new WalletLoginNotice('Switch your wallet to Solana mainnet and try again.')
-      const signed = await signWalletMessage(
-        {
-          // connectAnd exposes the raw MWA session; Account.tsx owns this cast.
-          transact: (callback) =>
-            connectAnd(async (wallet) => {
-              await callback(wallet as unknown as RawWallet)
-            }),
-          identity,
-          chain,
-          authToken: () => store.$authToken.get(),
-          selected: () => store.$selectedAccount.get(),
-          persist: (auth) => store.persist(auth),
-          // MWA delivers a request only to a foregrounded dapp; wait for the
-          // wallet activity to hand control back, bounded so login cannot hang.
-          foreground: () =>
-            new Promise<void>((resolve) => {
-              if (AppState.currentState === 'active') return resolve()
-              let timer: ReturnType<typeof setTimeout>
-              const sub = AppState.addEventListener('change', (state) => {
-                if (state !== 'active') return
-                clearTimeout(timer)
-                sub.remove()
-                resolve()
-              })
-              timer = setTimeout(() => {
-                sub.remove()
-                resolve()
-              }, 15000)
-            }),
-        },
-        async (wallet) => {
-          setSigner(wallet)
-          phase = 'message'
-          const { message } = await generateMessage({
-            from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
-            wallet: { address: wallet },
-            chain: 'solana:mainnet',
-          })
-          phase = 'sign'
-          return message
-        },
-      )
-      phase = 'privy'
-      await login({
-        message: signed.message,
-        signature: fromUint8Array(signed.signature),
-        wallet: { walletClientType: 'unknown' },
-      })
+      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-request' }))
+      const account = await connect()
+      if (!account?.address) throw new WalletSignInError('Wallet returned no authorized account.')
+      setPinned(account.address)
+      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-result' }))
     } catch (error) {
-      const code = sanitizedCode(error)
-      console.info(JSON.stringify({ event: 'wallet_login_failed', stage: phase, ...(code ? { code } : {}) }))
-      setDiagnostic(reason(phase, error))
-      setError(true)
+      fail('connect', error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function signIn() {
+    setBusy(true)
+    setError(false)
+    setDiagnostic('')
+    let phase = 'message'
+    try {
+      const address = pinned
+      if (!address) throw new WalletSignInError('Connect a wallet first.')
+      const { message } = await generateMessage({
+        from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
+        wallet: { address },
+        chain: 'solana:mainnet',
+      })
+      const bytes = new TextEncoder().encode(message)
+      phase = 'sign'
+      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-request', messageLength: bytes.length }))
+      const signed = await signMessages(bytes)
+      const payload = signed instanceof Uint8Array ? signed : undefined
+      if (!payload) throw new WalletSignInError('Wallet returned no signature.')
+      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-response', payloadLength: payload.length }))
+      phase = 'verify'
+      const signature = verifySignedMessage(payload, bytes, address)
+      if (!signature)
+        throw new WalletSignInError('Wallet signature could not be verified. Use the wallet account linked to DeBro.')
+      phase = 'privy'
+      await login({ message, signature: fromUint8Array(signature), wallet: { walletClientType: 'unknown' } })
+    } catch (error) {
+      fail(phase, error)
     } finally {
       setBusy(false)
     }
   }
   return (
     <View style={[s.panel, { width: '100%' }]}>
-      <Button label="Connect Wallet" disabled={busy} onPress={walletLogin} />
-      {busy && (
-        <Text style={[s.sub, { textAlign: 'center' }]}>
-          Waiting for your wallet…
-          {signer ? ` ${signer.slice(0, 6)}…${signer.slice(-5)}` : ''}
-        </Text>
+      {!pinned ? (
+        <Button label="Connect Wallet" disabled={busy} onPress={connectWallet} />
+      ) : (
+        <>
+          <Text style={[s.sub, { textAlign: 'center' }]}>
+            Wallet {pinned.slice(0, 6)}…{pinned.slice(-5)}
+          </Text>
+          <Button label="Sign in with wallet" disabled={busy} onPress={signIn} />
+          <Button
+            label="Use another wallet"
+            disabled={busy}
+            onPress={() => {
+              setPinned('')
+              setError(false)
+              setDiagnostic('')
+            }}
+          />
+        </>
       )}
-      {!busy && !!signer && !error && (
-        <Text style={[s.sub, { textAlign: 'center' }]}>
-          Wallet {signer.slice(0, 6)}…{signer.slice(-5)}
-        </Text>
-      )}
+      {busy && <Text style={[s.sub, { textAlign: 'center' }]}>Waiting for your wallet…</Text>}
       {error && (
         <Text accessibilityLiveRegion="polite" style={{ color: red, textAlign: 'center' }}>
           {diagnostic || 'Wallet sign-in failed. Try again.'}

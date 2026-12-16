@@ -82,6 +82,26 @@ export type WalletSignInInput = {
 }
 export class WalletSignInError extends Error {}
 
+// Only enum-like codes, the error class name and a message stripped of
+// addresses are retained; raw MWA userInfo may carry wallet details.
+export function walletErrorDetail(error: unknown) {
+  if (!(error instanceof Error)) return { name: 'Unknown' }
+  const name = /^[A-Za-z][A-Za-z0-9.]{0,60}$/.test(error.name) ? error.name : 'Error'
+  const raw = (error as { code?: unknown }).code
+  const code =
+    typeof raw === 'number' && Number.isInteger(raw)
+      ? String(raw)
+      : typeof raw === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(raw)
+        ? raw
+        : undefined
+  const message = error.message
+    .replace(/[1-9A-HJ-NP-Za-km-z]{32,44}/g, '<address>')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120)
+  return { name, ...(code ? { code } : {}), ...(message ? { message } : {}) }
+}
+
 function stage(name: string, detail: Record<string, string | number | boolean> = {}) {
   console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: name, ...detail }))
 }

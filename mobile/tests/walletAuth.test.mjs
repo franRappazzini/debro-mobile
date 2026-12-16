@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { ed25519 } from '@noble/curves/ed25519.js'
 import { getAddressDecoder, getBase64Decoder } from '@solana/kit'
-import { compatibleWalletSession, signWalletMessage, verifySignedMessage, WalletSignInError } from '../src/walletAuth.ts'
+import { compatibleWalletSession, signWalletMessage, verifySignedMessage, walletErrorDetail, WalletSignInError } from '../src/walletAuth.ts'
 const walletAddress = getAddressDecoder().decode(ed25519.getPublicKey(randomBytes(32)))
 const external = {
   type: 'wallet',
@@ -13,6 +13,17 @@ const external = {
   wallet_client_type: 'unknown',
   connector_type: 'unknown',
 }
+test('wallet errors keep an enum code and a message without addresses', () => {
+  const error = new Error(`Session not established for ${walletAddress}`)
+  error.name = 'SolanaMobileWalletAdapterProtocolError'
+  error.code = -1
+  const detail = walletErrorDetail(error)
+  assert.equal(detail.name, 'SolanaMobileWalletAdapterProtocolError')
+  assert.equal(detail.code, '-1')
+  assert.ok(detail.message.includes('<address>'))
+  assert.ok(!detail.message.includes(walletAddress))
+  assert.deepEqual(walletErrorDetail('not an error'), { name: 'Unknown' })
+})
 test('only external Solana wallet sessions are compatible with wallet sign-in', () => {
   assert.equal(compatibleWalletSession([external]), true)
   assert.equal(
