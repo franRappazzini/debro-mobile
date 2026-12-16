@@ -203,3 +203,19 @@ Trading regression: the Buy sheet on 1.6.3 shows the external wallet, `Available
 Verification: `npx tsc --noEmit` pass, `npx expo lint` pass, `npm test` 43/43 pass (4 new MWA tests). Integration: `npx tsc --noEmit` pass and 27/27 targeted chart/market tests pass. `source .local/env && ./scripts/release.sh` -> BUILD SUCCESSFUL, v2/v3 signatures verified, certificate SHA-256 `a6cad0c07b90868eca2dfded7cd14c3b76c36ccaf79d830d98fce5bd1620a062` unchanged. Artifact `artifacts/DeBro-1.6.3-arm64.apk`, SHA-256 `e239e83a6d51cb6073164c913e19c53405d6375211b51396b86ede95a4b4571d`, `versionCode=13 versionName=1.6.3`. Prior APKs 1.6.0-1.6.2 remain in `artifacts/`.
 
 Owner actions: retry Phantom login on the device (the stale-cache cause is fixed and bounded), and confirm one funded order reaches `Order finalized` with settlement amounts.
+
+## 1.6.4: MWA login via supported SDK methods
+
+Source commit `e8059de` on `main`. Only authentication changed; trading, Phantom/Lighthouse signing, settlement polling, charts, portfolio, backend origin and Vercel configuration are untouched.
+
+Owner device logcat showed `authorize-session` followed by `wallet_login_failed stage=connect`, i.e. the MWA native session failed before the raw callback ran. The installed protocol kit (`@solana-mobile/mobile-wallet-adapter-protocol` 3.0.3, `@wallet-ui/react-native-kit` 4.4.2) starts the session in `transact`, with a 10s association timeout and 90s client timeout, so the failure was in session startup and the previous diagnostic discarded its cause. The 1.6.3 custom flow also raced each session against a 120s timeout, which could abandon a still-open session.
+
+`mobile/src/Account.tsx` now uses the supported methods with two explicit user actions: `Connect Wallet` calls the SDK `connect()` and pins the returned account; `Sign in with wallet` generates the Privy SIWS message, calls `signMessages()` with the exact message bytes, verifies the returned payload against the pinned address, and only then completes Privy login. `Use another wallet` resets the pin. No automatic consecutive wallet launches and no arbitrary foreground delays remain. `walletErrorDetail` in `mobile/src/walletAuth.ts` logs the error class name, integer/string enum code and a message with base58 addresses replaced; it never logs tokens, signatures or userInfo.
+
+Android evidence on emulator-5554 with Fake Wallet (the only MWA wallet available here): the two-action flow completed end to end with stages `connect-request`, `connect-result`, `sign-request` (380 bytes), `sign-response` (444 bytes), followed by Markets. Declining the sign request produced `SolanaMobileWalletAdapterProtocolError code=-3 message="-3/sign request declined"` and the UI reason with `(-3)`, while keeping the pinned account for retry.
+
+Physical-device evidence with Phantom and Solflare is NOT available in this environment, so their specific failure is not claimed fixed; the next device attempt will now log the native error name, code and sanitized message.
+
+Verification: `npx tsc --noEmit` pass, `npx expo lint` pass, `npm test` 44/44 pass (new sanitized-error test). `source .local/env && ./scripts/release.sh` -> BUILD SUCCESSFUL, v2/v3 signatures verified, certificate SHA-256 `a6cad0c07b90868eca2dfded7cd14c3b76c36ccaf79d830d98fce5bd1620a062` unchanged. Artifact `artifacts/DeBro-1.6.4-arm64.apk`, SHA-256 `a44c55bc0829599920a3bfb03b11c030a64d2ff59ba1f321780eceb2d26bf73f`, `versionCode=14 versionName=1.6.4`. Prior APKs 1.6.0-1.6.3 remain in `artifacts/`.
+
+Owner action: retry Phantom/Solflare on the device and send the new `wallet_login_failed` line (name, code, message) if it still fails.
