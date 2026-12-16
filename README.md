@@ -31,6 +31,14 @@ The public hackathon release is tagged `v1.0.0`; its APK contains mobile build *
 
 Unavailable data is labelled as such. Market prices are indicative, not executable swap quotes.
 
+## Screenshots
+
+Captured on an Android emulator during an earlier Fake Wallet test. These are not screenshots of the published APK and do not show a signed or submitted trade.
+
+| Markets | xStock price chart | Test wallet portfolio |
+| --- | --- | --- |
+| <img src="evidence/markets.png" alt="Markets view with xStock prices and 24-hour changes" width="220"> | <img src="evidence/detail.png" alt="AAPLx detail with the seven-day price chart" width="220"> | <img src="evidence/portfolio.png" alt="Portfolio for an unfunded test wallet" width="220"> |
+
 ## How Solana Mobile is used
 
 DeBro uses **Solana Mobile Wallet Adapter (MWA)** for both wallet authentication and transaction signing. The mobile app was scaffolded with the official [Solana Mobile Expo Kit Wallet template](https://github.com/solana-mobile/templates/tree/44efac78c3391a896c84e4521917995bc7f057cf/mobile/expo-kit-wallet) on December 14, 2026.
@@ -97,15 +105,15 @@ npm test
 
 The tests and static checks above do not require a funded wallet. A native build is required for MWA; Expo Go is not supported.
 
-For authenticated local development, create an ignored `mobile/.env.local` using an authorized Privy Android app/client configuration:
+For authenticated local development, copy the [Android environment template](mobile/.env.example) to the ignored `mobile/.env.local`. From the `mobile/` directory:
 
-```dotenv
-EXPO_PUBLIC_PRIVY_APP_ID=<privy-app-id>
-EXPO_PUBLIC_PRIVY_CLIENT_ID=<privy-android-client-id>
-EXPO_PUBLIC_DEBRO_INTEGRATION_ORIGIN=https://debro-mobile-integration-cq9ofmwbf.vercel.app
+```bash
+cp -n .env.example .env.local
 ```
 
-These are public client identifiers and an HTTPS origin, not server credentials. The origin must match the approved host in [platform.ts](mobile/src/platform.ts). Full authenticated functionality requires access to the matching DeBro backend and Privy configuration; the published APK already has the intended client configuration.
+Fill in the public app and Android client IDs from an authorized Privy configuration, and set the integration origin to the approved HTTPS host in [platform.ts](mobile/src/platform.ts). Full authenticated functionality requires access to the matching backend and Privy configuration. The published APK already has its client configuration and does not need this file.
+
+Expo bundles `EXPO_PUBLIC_*` values into the app. Never put server secrets or provider API keys in this file. The [standalone backend template](backend/.env.example) is separate and is not needed to install the APK or run the mobile tests.
 
 From the `mobile/` directory, launch a native development build on a connected Android device:
 
