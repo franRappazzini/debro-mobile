@@ -235,3 +235,19 @@ Runtime evidence on emulator-5554 with Fake Wallet: one DeBro press on Connect W
 Verification: `npx tsc --noEmit` pass, `npx expo lint` pass, `npm test` 44/44 pass. Integration: `npx tsc --noEmit` pass and 22/22 targeted jupiter/limit tests pass (1 PostgreSQL suite skipped). `source .local/env && ./scripts/release.sh` -> BUILD SUCCESSFUL, v2/v3 verified, certificate SHA-256 `a6cad0c07b90868eca2dfded7cd14c3b76c36ccaf79d830d98fce5bd1620a062` unchanged. Artifact `artifacts/DeBro-1.6.5-arm64.apk`, SHA-256 `e406a27b6bea64969e91c6d66446c0a9e217d9842603b7cc7f064d738c572da7`, `versionCode=15 versionName=1.6.5`. Prior APKs 1.6.0-1.6.4 remain in `artifacts/`.
 
 Owner action: open Buy/Sell to recover any blocking order and confirm it clears; no Vercel variable changed.
+
+## 1.6.6: legacy outstanding-order loop
+
+Mobile source commit `5b6b839`; backend commit `2b95d92` on `codex/mobile-integration`, deployed at `https://debro-mobile-integration-cq9ofmwbf.vercel.app` and pinned in `mobile/src/platform.ts` and ignored `mobile/.env.local`. Scope was limited to the two allowed implementation files plus version metadata and tests.
+
+Cause: `storage.unresolved()` intentionally returns historical `unclaimed-expiry` rows, the `current` fallback returned them as blocking, and the mobile returned early on any operationId without recognizing `expiredUnsubmitted`, so Review order looped on `30a31688-1580-49bc-904b-03d0c151c000` (expired, reservation released) and never reached `/api/trading/mobile-review`.
+
+Backend (`app/api/trading/canary-operation/route.ts`, only the current legacy fallback): the historical operation is reconciled and returned as `{ operationId: null }` only for native mobile when it is `expired`, `expiredUnsubmitted`, not uncertain, not resumable, has no funding leg or settlement, and `storage.hasHeldReservations(wallet)` is false. Otherwise it is returned unchanged. Web requests keep the old behavior and explicit status lookups are untouched.
+
+Mobile (`mobile/src/ManagedTrade.tsx`, only recovery and Review): stores `expiredUnsubmitted`, deduplicates the same terminal id so recovery never repeats, and when the server answers `operationId: null` clears a stale terminal operation and its idempotency key before requesting a fresh review, keeping the entered amount, asset and side. No automatic signing.
+
+Tests: `tests/canary-operation-current-http.test.mjs` (new) covers 7 scenarios: legacy expired/released/unsubmitted is nonblocking; repeated Review requests never return the same UUID; a genuinely pending operation still blocks; a held reservation and a funding continuation stay protected; explicit historical status lookup still reconciles; successful/nothing-outstanding trading is unchanged; legacy web recovery is unchanged. All 7 pass. Integration tsc passes. Mobile 44/44 tests, tsc and expo lint pass.
+
+Release: `source .local/env && ./scripts/release.sh` -> BUILD SUCCESSFUL, v2/v3 verified, certificate SHA-256 `a6cad0c07b90868eca2dfded7cd14c3b76c36ccaf79d830d98fce5bd1620a062` unchanged. Artifact `artifacts/DeBro-1.6.6-arm64.apk`, SHA-256 `467aa33334776ad3cb3c95cca1e4e748b1bb8b4bc9e05a61f937df51a4f55417`, `versionCode=16 versionName=1.6.6`. 1.6.5 remains as rollback.
+
+Owner action: press Review order on AAPLx in the signed-in app; it must reach a fresh review instead of returning the expired operation.
