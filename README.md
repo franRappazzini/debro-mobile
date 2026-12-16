@@ -4,7 +4,7 @@
 
 DeBro Mobile is the native Android client of [DeBro](https://debro.finance), built for the Solana Mobile Seeker ecosystem. It brings market discovery, company research, portfolio tracking and wallet-controlled xStocks trading into one investing experience on Solana Mainnet.
 
-[Download Android APK](https://github.com/franRappazzini/debro-mobile/releases/latest) · [DeBro Web](https://app.debro.finance) · [Website](https://debro.finance) · [Learn](https://debro.finance/learn)
+[Watch demo video](https://demo-mobile.debro.finance) · [Download Android APK](https://github.com/franRappazzini/debro-mobile/releases/latest) · [DeBro Web](https://app.debro.finance) · [Website](https://debro.finance) · [Learn](https://debro.finance/learn)
 
 ## Try the app
 
