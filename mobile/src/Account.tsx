@@ -145,12 +145,19 @@ export function LoginGate({ children }: { children: ReactNode }) {
   )
 }
 function Login() {
-  const { connect, signMessages, chain } = useMobileWallet()
+  const { connect, signMessages, chain, store } = useMobileWallet()
   const { generateMessage, login } = useLoginWithSiws()
   const [pinned, setPinned] = useState('')
   const [diagnostic, setDiagnostic] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
+  const [recovery, setRecovery] = useState(false)
+  const [continuation, setContinuation] = useState<{ address: string } | null>(null)
+  const flight = useRef(false)
+  const latest = useRef({ signMessages, store })
+  useEffect(() => {
+    latest.current = { signMessages, store }
+  })
   function fail(phase: string, error: unknown) {
     const detail = walletErrorDetail(error)
     console.info(JSON.stringify({ event: 'wallet_login_failed', stage: phase, ...detail }))
@@ -181,54 +188,95 @@ function Login() {
     setDiagnostic(code ? base + ' (' + code + ')' : base)
     setError(true)
   }
-  async function connectWallet() {
-    setBusy(true)
-    setError(false)
-    setDiagnostic('')
-    try {
-      if (chain !== 'solana:mainnet') throw new WalletLoginNotice('Switch your wallet to Solana mainnet and try again.')
-      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-request' }))
-      const account = await connect()
-      if (!account?.address) throw new WalletSignInError('Wallet returned no authorized account.')
-      setPinned(account.address)
-      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-result' }))
-    } catch (error) {
-      fail('connect', error)
-    } finally {
-      setBusy(false)
-    }
+  async function continueSignIn(address: string, phase: { value: string }) {
+    // Runs after a render, so the SDK sees the authorization persisted by connect().
+    const { signMessages, store } = latest.current
+    const selected = store.$selectedAccount.get()?.address
+    if (selected && selected !== address)
+      throw new WalletSignInError('Wallet account changed. Reconnect with the intended account.')
+    phase.value = 'message'
+    const { message } = await generateMessage({
+      from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
+      wallet: { address },
+      chain: 'solana:mainnet',
+    })
+    const bytes = new TextEncoder().encode(message)
+    phase.value = 'sign'
+    console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-request', messageLength: bytes.length }))
+    const signed = await signMessages(bytes)
+    const payload = signed instanceof Uint8Array ? signed : undefined
+    if (!payload) throw new WalletSignInError('Wallet returned no signature.')
+    console.info(
+      JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-response', payloadLength: payload.length }),
+    )
+    phase.value = 'verify'
+    const signature = verifySignedMessage(payload, bytes, address)
+    if (!signature)
+      throw new WalletSignInError('Wallet signature could not be verified. Use the wallet account linked to DeBro.')
+    phase.value = 'privy'
+    await login({ message, signature: fromUint8Array(signature), wallet: { walletClientType: 'unknown' } })
   }
-  async function signIn() {
+  // The signing step starts on the render after connect(), never in the same tick,
+  // so signMessages() uses the persisted auth token and selected account.
+  useEffect(() => {
+    if (!continuation) return
+    let active = true
+    const phase = { value: 'message' }
+    void (async () => {
+      try {
+        await continueSignIn(continuation.address, phase)
+      } catch (error) {
+        if (active) {
+          setRecovery(true)
+          fail(phase.value, error)
+        }
+      } finally {
+        if (active) {
+          flight.current = false
+          setBusy(false)
+          setContinuation(null)
+        }
+      }
+    })()
+    return () => {
+      active = false
+    }
+    // `continuation` changes once per attempt; helpers read fresh values from refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [continuation])
+  function connectWallet() {
+    if (flight.current) return
+    flight.current = true
     setBusy(true)
     setError(false)
     setDiagnostic('')
-    let phase = 'message'
-    try {
-      const address = pinned
-      if (!address) throw new WalletSignInError('Connect a wallet first.')
-      const { message } = await generateMessage({
-        from: { domain: 'app.debro.finance', uri: 'debro-mobile://privy-login' },
-        wallet: { address },
-        chain: 'solana:mainnet',
-      })
-      const bytes = new TextEncoder().encode(message)
-      phase = 'sign'
-      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-request', messageLength: bytes.length }))
-      const signed = await signMessages(bytes)
-      const payload = signed instanceof Uint8Array ? signed : undefined
-      if (!payload) throw new WalletSignInError('Wallet returned no signature.')
-      console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'sign-response', payloadLength: payload.length }))
-      phase = 'verify'
-      const signature = verifySignedMessage(payload, bytes, address)
-      if (!signature)
-        throw new WalletSignInError('Wallet signature could not be verified. Use the wallet account linked to DeBro.')
-      phase = 'privy'
-      await login({ message, signature: fromUint8Array(signature), wallet: { walletClientType: 'unknown' } })
-    } catch (error) {
-      fail(phase, error)
-    } finally {
-      setBusy(false)
-    }
+    void (async () => {
+      try {
+        if (chain !== 'solana:mainnet')
+          throw new WalletLoginNotice('Switch your wallet to Solana mainnet and try again.')
+        console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-request' }))
+        const account = await connect()
+        if (!account?.address) throw new WalletSignInError('Wallet returned no authorized account.')
+        setPinned(account.address)
+        setRecovery(false)
+        console.info(JSON.stringify({ event: 'wallet_auth_stage', stage: 'connect-result' }))
+        // One button press: continue through signing and Privy login.
+        setContinuation({ address: account.address })
+      } catch (error) {
+        flight.current = false
+        setBusy(false)
+        fail('connect', error)
+      }
+    })()
+  }
+  function retrySignIn() {
+    if (!pinned || flight.current) return
+    flight.current = true
+    setBusy(true)
+    setError(false)
+    setDiagnostic('')
+    setRecovery(false)
+    setContinuation({ address: pinned })
   }
   return (
     <View style={[s.panel, { width: '100%' }]}>
@@ -239,12 +287,15 @@ function Login() {
           <Text style={[s.sub, { textAlign: 'center' }]}>
             Wallet {pinned.slice(0, 6)}…{pinned.slice(-5)}
           </Text>
-          <Button label="Sign in with wallet" disabled={busy} onPress={signIn} />
+          {recovery && !busy && (
+            <Button label="Sign in with wallet" disabled={busy} onPress={retrySignIn} />
+          )}
           <Button
             label="Use another wallet"
             disabled={busy}
             onPress={() => {
               setPinned('')
+              setRecovery(false)
               setError(false)
               setDiagnostic('')
             }}

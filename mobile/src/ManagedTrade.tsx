@@ -17,8 +17,10 @@ class TradeNotice extends Error {}
 
 type OperationView = {
   id: string
+  assetId?: string
   status: string
   stage?: string
+  submittedAt?: number
   settlement?: {
     direction?: string
     input?: string
@@ -27,7 +29,7 @@ type OperationView = {
     additional?: string | null
     sponsored?: boolean
   }
-  summary?: { input?: string; output?: string }
+  summary?: { direction?: string; input?: string; output?: string }
   signature: string | null
   uncertain: boolean
   providerMessage?: string
@@ -87,6 +89,7 @@ export default function ManagedTrade({
     [operation, setOperation] = useState<OperationView | null>(null),
     [confirming, setConfirming] = useState(false),
     [cooldown, setCooldown] = useState(0),
+    [info, inform] = useState(''),
     [prepared, canDismiss] = useState(false)
   const [now, tick] = useState(Date.now)
   const flight = useRef<AbortController | null>(null)
@@ -152,8 +155,10 @@ export default function ManagedTrade({
         ) ?? null
       setOperation({
         id: r.operationId,
+        assetId: typeof r.assetId === 'string' ? r.assetId : undefined,
         status,
         stage: typeof r.stage === 'string' ? r.stage : undefined,
+        submittedAt: typeof r.submittedAt === 'number' ? r.submittedAt : undefined,
         settlement: r.settlement && typeof r.settlement === 'object' ? r.settlement : undefined,
         summary: r.summary && typeof r.summary === 'object' ? r.summary : undefined,
         signature,
@@ -165,6 +170,20 @@ export default function ManagedTrade({
       setConfirming(!done)
       canDismiss(status === 'prepared')
       if (done) attempt.current = ''
+      // An abandoned unsigned order no longer blocks the wallet: give the form
+      // back automatically, keeping whatever amount the user had entered.
+      if (
+        done &&
+        status !== 'finalized' &&
+        typeof r.submittedAt !== 'number' &&
+        ['unavailable', 'reviewed', 'approved'].includes(String(r.providerStatus))
+      ) {
+        setOperation(null)
+        hold('')
+        setConfirming(false)
+        inform('Previous unsigned order cleared. Review your order again.')
+        return
+      }
       // A finalized order changes holdings, spendable balances, P&L and history.
       if (status === 'finalized')
         for (const queryKey of [['holdings'], ['pnl'], ['history'], ['portfolio', wallet]])
@@ -172,14 +191,27 @@ export default function ManagedTrade({
     },
     [cache, wallet],
   )
-  // Recover an outstanding order when the sheet is reopened, before any new order.
+  // Recover the wallet-wide blocking order when the sheet is reopened, before
+  // any new order. A blocking order may belong to another asset.
+  async function recover() {
+    try {
+      const get = await clientRef.current(new AbortController().signal, true)
+      const r = await get('trading/canary-operation', { wallet, action: 'current' })
+      if (typeof r?.operationId === 'string' && r.operationId) {
+        inform('')
+        apply(r)
+      }
+    } catch {
+      // Recovery is best effort; the manual review flow is unaffected.
+    }
+  }
   useEffect(() => {
     if (!integrationOrigin || !wallet || !scope) return
     const ctl = new AbortController()
     void (async () => {
       try {
         const get = await clientRef.current(ctl.signal, true)
-        const r = await get('trading/canary-operation', { wallet, action: 'current', assetId })
+        const r = await get('trading/canary-operation', { wallet, action: 'current' })
         if (ctl.signal.aborted || live.current.review || live.current.busy) return
         if (typeof r?.operationId === 'string' && r.operationId) apply(r)
       } catch {
@@ -187,7 +219,7 @@ export default function ManagedTrade({
       }
     })()
     return () => ctl.abort()
-  }, [wallet, scope, assetId, apply])
+  }, [wallet, scope, apply])
   // Bounded-backoff status polling after submission. It never resubmits or
   // releases a reservation; only verified server reconciliation changes state.
   const statusQuery = useQuery({
@@ -214,6 +246,7 @@ export default function ManagedTrade({
     setOperation(null)
     hold('')
     setConfirming(false)
+    inform('')
     attempt.current = ''
   }
   async function run(action: 'estimate' | 'review' | 'sign' | 'status' | 'dismiss') {
@@ -223,6 +256,7 @@ export default function ManagedTrade({
     flight.current = ctl
     setBusy(true)
     tell('')
+    inform('')
     let submissionStarted = false
     try {
       setQuote(undefined)
@@ -318,6 +352,9 @@ export default function ManagedTrade({
     } catch (error) {
       if (action === 'sign' && !submissionStarted) canDismiss(true)
       if (error instanceof PlatformError && error.status === 429) setCooldown(Date.now() + 60000)
+      // A wallet-wide reservation from another asset blocks signing; recover it.
+      if (error instanceof PlatformError && error.code === 'order_unavailable' && /outstanding/i.test(error.detail))
+        void recover()
       tell(describe(error, action))
     } finally {
       flight.current = null
@@ -345,6 +382,12 @@ export default function ManagedTrade({
           <Text selectable style={s.sub}>
             {operation.id}
           </Text>
+          {operation.assetId && (
+            <Text style={s.sub}>
+              {operation.assetId.toUpperCase()}
+              {operation.summary?.direction ? ` · ${operation.summary.direction}` : ''} · {operation.status}
+            </Text>
+          )}
           {operation.status === 'finalized' ? (
             <>
               <Text style={s.title}>Order finalized</Text>
@@ -498,6 +541,7 @@ export default function ManagedTrade({
         </>
       )}
       {busy && <Text>Checking order…</Text>}
+      {!!info && <Text style={s.sub}>{info}</Text>}
       {!!notice && <Text style={{ color: red }}>{notice}</Text>}
       <Action busy={busy} label="Close" press={close} />
     </ScrollView>
